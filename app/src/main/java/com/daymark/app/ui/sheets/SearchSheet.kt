@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.daymark.app.data.SearchResult
 import com.daymark.app.ui.components.EmptyState
 import com.daymark.app.ui.components.SoftCard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -59,15 +62,26 @@ internal fun SearchSheet(
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<SearchResult>()) }
     var loading by remember { mutableStateOf(false) }
+    var searchFailed by remember { mutableStateOf(false) }
     LaunchedEffect(query) {
         if (query.trim().length < 2) {
             results = emptyList()
             loading = false
+            searchFailed = false
         } else {
             delay(180)
             loading = true
-            results = runCatching { onSearch(query) }.getOrDefault(emptyList())
-            loading = false
+            try {
+                results = onSearch(query)
+                searchFailed = false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                results = emptyList()
+                searchFailed = true
+            } finally {
+                loading = false
+            }
         }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, dragHandle = { BottomSheetDefaults.DragHandle() }) {
@@ -86,6 +100,7 @@ internal fun SearchSheet(
             when {
                 query.trim().length < 2 -> EmptyState("Search your local workspace.", "Results stay on this device and appear as you type.", modifier = Modifier.padding(vertical = 6.dp), symbol = "⌕")
                 loading -> Text("Searching…", modifier = Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                searchFailed -> EmptyState("Search is unavailable.", "Please try again in a moment.", modifier = Modifier.padding(vertical = 6.dp), symbol = "⌕")
                 results.isEmpty() -> EmptyState("No results found.", "Try a different word or phrase.", modifier = Modifier.padding(vertical = 6.dp), symbol = "⌕")
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     items(results, key = { "${it.type}:${it.id}" }) { result ->
@@ -103,8 +118,8 @@ private fun SearchResultRow(result: SearchResult, onClick: () -> Unit) {
         "TASK" -> Icons.Rounded.Lightbulb to MaterialTheme.colorScheme.primary
         "EVENT" -> Icons.Rounded.CalendarMonth to MaterialTheme.colorScheme.secondary
         "DEADLINE" -> Icons.Rounded.Flag to MaterialTheme.colorScheme.error
-        "NOTE" -> Icons.Rounded.Notes to MaterialTheme.colorScheme.primary
-        "COURSE" -> Icons.Rounded.MenuBook to MaterialTheme.colorScheme.tertiary
+        "NOTE" -> Icons.AutoMirrored.Rounded.Notes to MaterialTheme.colorScheme.primary
+        "COURSE" -> Icons.AutoMirrored.Rounded.MenuBook to MaterialTheme.colorScheme.tertiary
         "PROJECT" -> Icons.Rounded.WorkOutline to MaterialTheme.colorScheme.secondary
         else -> Icons.Rounded.Flag to MaterialTheme.colorScheme.primary
     }

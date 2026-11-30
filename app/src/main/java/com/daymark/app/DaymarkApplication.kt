@@ -1,12 +1,14 @@
 package com.daymark.app
 
 import android.app.Application
+import android.util.Log
 import com.daymark.app.data.DaymarkDatabase
 import com.daymark.app.data.DaymarkRepository
 import com.daymark.app.notifications.NotificationChannels
 import com.daymark.app.notifications.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -21,8 +23,24 @@ class DaymarkApplication : Application() {
         super.onCreate()
         NotificationChannels.ensureBaseChannel(this)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            runCatching { repository.initializeDefaults() }
-            runCatching { ReminderScheduler(this@DaymarkApplication).rescheduleAll() }
+            try {
+                repository.initializeDefaults()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not initialize Daymark defaults.", error)
+            }
+            try {
+                ReminderScheduler(this@DaymarkApplication).rescheduleAll()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not restore scheduled reminders.", error)
+            }
         }
+    }
+
+    private companion object {
+        const val TAG = "DaymarkApplication"
     }
 }

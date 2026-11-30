@@ -6,6 +6,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val releaseKeyStore = rootProject.file("daymark-release.jks")
+val releaseStorePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
+val hasReleaseSigning = releaseKeyStore.exists() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.daymark.app"
     compileSdk = 35
@@ -20,15 +29,14 @@ android {
         vectorDrawables { useSupportLibrary = true }
     }
 
-    val releaseKeyStore = rootProject.file("daymark-release.jks")
-    val hasReleaseSigning = releaseKeyStore.exists()
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseKeyStore
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "daymark123"
-                keyAlias = System.getenv("KEY_ALIAS") ?: "daymark"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: "daymark123"
+                storeType = "JKS"
+                storePassword = requireNotNull(releaseStorePassword)
+                keyAlias = requireNotNull(releaseKeyAlias)
+                keyPassword = requireNotNull(releaseKeyPassword)
                 enableV1Signing = true
                 enableV2Signing = true
             }
@@ -39,11 +47,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = if (hasReleaseSigning) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -61,6 +65,18 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     testOptions { unitTests.isIncludeAndroidResources = true }
+}
+
+tasks.configureEach {
+    if (name in setOf("packageRelease", "bundleRelease", "packageReleaseBundle", "signReleaseBundle")) {
+        doFirst {
+            if (!hasReleaseSigning) {
+                throw GradleException(
+                    "Release signing requires daymark-release.jks and KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
+                )
+            }
+        }
+    }
 }
 
 kapt {

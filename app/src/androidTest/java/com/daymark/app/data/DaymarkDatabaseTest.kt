@@ -23,7 +23,7 @@ class DaymarkDatabaseTest {
     @get:Rule
     val helper: MigrationTestHelper = MigrationTestHelper(
         InstrumentationRegistry.getInstrumentation(),
-        DaymarkDatabase::class.java.canonicalName,
+        DaymarkDatabase::class.java.name,
         FrameworkSQLiteOpenHelperFactory()
     )
 
@@ -117,6 +117,24 @@ class DaymarkDatabaseTest {
         assertTrue(seriesCompletions.any { it.occurrenceDateEpochDay == today.plusDays(1).toEpochDay() })
     }
 
+    @Test fun overdueTaskCompletionRecordsGoalActivityOnTheActualCompletionDay() = runBlocking {
+        val repository = DaymarkRepository(database)
+        val today = LocalDate.now()
+        val goal = GoalEntity(title = "Build a habit", startEpochDay = today.minusDays(10).toEpochDay())
+        database.goalDao().upsert(goal)
+        val task = TaskEntity(
+            title = "Practice",
+            dueEpochDay = today.minusDays(2).toEpochDay(),
+            goalId = goal.id
+        )
+        repository.saveTask(task)
+        val completedAt = today.atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        repository.completeTask(task.id, completedAt)
+
+        assertEquals(today.toEpochDay(), database.goalActivityDao().getForTask(task.id).single().activityEpochDay)
+    }
+
     @Test fun deleteTaskRemovesRemindersAndRestoreBringsThemBack() = runBlocking {
         val repository = DaymarkRepository(database)
         val task = TaskEntity(title = "Buy groceries", dueEpochDay = LocalDate.now().toEpochDay(), dueMinuteOfDay = 600)
@@ -138,6 +156,42 @@ class DaymarkDatabaseTest {
         val restoredReminders = database.reminderDao().forOwner(DaymarkRepository.OWNER_TASK, task.id)
         assertEquals(2, restoredReminders.size)
         assertEquals(1, database.subTaskDao().getForTask(task.id).size)
+    }
+
+    @Test fun undoEntireRecurringSeriesRestoresEveryOccurrenceAndRelationship() = runBlocking {
+        val repository = DaymarkRepository(database)
+        val goal = GoalEntity(title = "Daily practice", startEpochDay = LocalDate.now().toEpochDay())
+        database.goalDao().upsert(goal)
+        val tag = TagEntity(name = "important")
+        database.tagDao().upsertAll(listOf(tag))
+        val task = TaskEntity(
+            title = "Practice",
+            dueEpochDay = LocalDate.now().toEpochDay(),
+            goalId = goal.id
+        )
+        repository.saveTaskWithSubtasks(
+            candidate = task,
+            recurrenceFrequency = "DAILY",
+            reminderOffsets = setOf(0, 15),
+            subtasks = listOf(SubTaskEntity(taskId = task.id, title = "Warm up"))
+        )
+        database.tagDao().upsertCrossRefs(listOf(TaskTagCrossRef(task.id, tag.id)))
+        repository.completeTask(task.id)
+
+        val seriesId = task.seriesId ?: task.id
+        val beforeDelete = database.taskDao().getSeries(seriesId)
+        assertEquals(2, beforeDelete.size)
+        val snapshot = repository.deleteRecurringTask(task.id, RecurringDeleteScope.ENTIRE_SERIES)
+
+        assertTrue(database.taskDao().getSeries(seriesId).isEmpty())
+        repository.restoreTask(snapshot!!)
+
+        assertEquals(beforeDelete, database.taskDao().getSeries(seriesId))
+        assertEquals(1, database.subTaskDao().getForTask(task.id).size)
+        assertEquals(2, database.reminderDao().forOwner(DaymarkRepository.OWNER_TASK, task.id).size)
+        assertEquals(1, database.taskCompletionDao().getForTask(task.id).size)
+        assertEquals(1, database.tagDao().getTaskCrossRefsForTask(task.id).size)
+        assertEquals(1, database.goalActivityDao().getForTask(task.id).size)
     }
 
     @Test fun saveTaskWithSubtasksIsAtomic() = runBlocking {

@@ -11,6 +11,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 
 @Serializable
 data class DaymarkBackupFile(
@@ -63,6 +64,8 @@ class BackupManager(private val database: DaymarkDatabase, private val resolver:
             val output = resolver.openOutputStream(uri, "wt")
                 ?: throw BackupException("The selected destination could not be opened.")
             output.bufferedWriter(Charsets.UTF_8).use { it.write(json.encodeToString(backup)) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: BackupException) {
             throw error
         } catch (error: Exception) {
@@ -118,6 +121,8 @@ class BackupManager(private val database: DaymarkDatabase, private val resolver:
                 database.channelConfigurationDao().upsertAll(backup.notificationChannels)
                 database.backupMetadataDao().upsertAll(backup.backupMetadata)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: BackupException) {
             throw error
         } catch (error: Exception) {

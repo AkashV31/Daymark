@@ -27,7 +27,7 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -64,6 +64,7 @@ import com.daymark.app.data.DashboardConfigurationEntity
 import com.daymark.app.data.DashboardWidgets
 import com.daymark.app.data.NotificationSoundEntity
 import com.daymark.app.data.UserPreferencesEntity
+import com.daymark.app.BuildConfig
 import com.daymark.app.notifications.NotificationSoundCatalog
 import com.daymark.app.notifications.McpBridgeService
 import com.daymark.app.ui.components.PrimaryAction
@@ -339,7 +340,7 @@ private fun SettingsContent(
                     Column(Modifier.weight(1f)) {
                         Text("Loud reminders", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Play reminders at alarm volume so they're heard.",
+                            "Use the alarm audio stream for reminders. Android’s channel and Do Not Disturb settings still apply.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -356,7 +357,7 @@ private fun SettingsContent(
         SoftCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("Choose a sound", style = MaterialTheme.typography.titleMedium)
-                Text("Android saves sound preferences on each notification channel. A channel you changed in system settings may keep its own sound.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Built-in tones are normalized for clear playback. Android’s notification channel and Do Not Disturb settings still control final volume.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 NotificationSoundCatalog.builtIns.forEach { sound ->
                     SoundRow(sound.id, sound.label, preferences.notificationSoundId == sound.id) { onSound(sound.id) }
@@ -368,7 +369,7 @@ private fun SettingsContent(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onImportSound, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) { Text("Import audio") }
                     Button(onClick = onTestSound, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(6.dp)); Text("Test sound")
                     }
                 }
@@ -428,7 +429,7 @@ private fun SettingsContent(
                 TextButton(onClick = onReset) { Text("Reset", color = MaterialTheme.colorScheme.error) }
             }
         }
-        Text("DAYMARK · Offline by design · Version 1.0", modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("DAYMARK · Offline by design · Version ${BuildConfig.VERSION_NAME}", modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

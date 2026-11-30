@@ -22,7 +22,11 @@ object NotificationSoundCatalog {
         BuiltInSound("gentle_chime", "Gentle Chime", R.raw.sound_gentle_chime),
         BuiltInSound("focus", "Focus", R.raw.sound_focus),
         BuiltInSound("digital", "Digital", R.raw.sound_digital),
-        BuiltInSound("urgent", "Urgent", R.raw.sound_urgent)
+        BuiltInSound("urgent", "Urgent", R.raw.sound_urgent),
+        BuiltInSound("bright_ping", "Bright Ping", R.raw.sound_bright_ping),
+        BuiltInSound("warm_bell", "Warm Bell", R.raw.sound_warm_bell),
+        BuiltInSound("rising_chime", "Rising Chime", R.raw.sound_rising_chime),
+        BuiltInSound("wood_tap", "Wood Tap", R.raw.sound_wood_tap)
     )
 
     fun labelFor(id: String): String = builtIns.firstOrNull { it.id == id }?.label ?: "Imported sound"
@@ -40,7 +44,10 @@ object NotificationChannels {
         )
         // Clean up stale pre-v2 and dead test channels
         manager.notificationChannels?.forEach { ch ->
-            if (ch.id.startsWith("daymark_reminder_") && !ch.id.startsWith("daymark_reminder_v2_")) {
+            if (ch.id.startsWith("daymark_reminder_") &&
+                !ch.id.startsWith("daymark_reminder_v2_") &&
+                !ch.id.startsWith("daymark_reminder_v3_")
+            ) {
                 manager.deleteNotificationChannel(ch.id)
             }
             if (ch.id == "daymark_test") {
@@ -53,7 +60,7 @@ object NotificationChannels {
 
     fun channelIdFor(soundId: String, loud: Boolean = true): String {
         val tier = if (loud) "alarm" else "notif"
-        return "daymark_reminder_v2_${tier}_${soundId.replace(Regex("[^A-Za-z0-9_-]"), "_")}"
+        return "daymark_reminder_v3_${tier}_${soundId.replace(Regex("[^A-Za-z0-9_-]"), "_")}"
     }
 
     /** A new channel is created for each sound choice and loudness mode because Android treats channel settings as user-owned. */
@@ -72,7 +79,6 @@ object NotificationChannels {
         val attributes = AudioAttributes.Builder()
             .setUsage(if (loud) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .setFlags(AudioAttributes.FLAG_AUDIBILITY_ENFORCED)
             .build()
         val channel = NotificationChannel(
             channelId,

@@ -7,15 +7,18 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.daymark.app.DaymarkApplication
 import com.daymark.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import org.json.JSONException
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -60,8 +63,11 @@ class McpBridgeService : Service() {
                     scope.launch { handle(client) }
                 }
             }
-        } catch (_: Exception) {
-            stopSelf()
+        } catch (error: Exception) {
+            if (server?.isClosed != true) {
+                Log.e(TAG, "Local MCP server stopped unexpectedly.", error)
+                stopSelf()
+            }
         }
     }
 
@@ -91,12 +97,38 @@ class McpBridgeService : Service() {
                 headers["authorization"] != "Bearer ${bridgeToken()}" -> 401 to "Unauthorized"
                 requestLine.startsWith("OPTIONS") -> 204 to ""
                 !requestLine.startsWith("POST") -> 405 to "Method not allowed"
-                else -> runCatching { requestHandler.handle(JSONObject(String(body, 0, read))) }
-                    .getOrElse { McpResponse(400, "Invalid MCP request") }
-                    .let { it.status to it.body }
+                else -> {
+                    val json = try {
+                        JSONObject(String(body, 0, read))
+                    } catch (_: JSONException) {
+                        null
+                    }
+                    if (json == null) {
+                        400 to "Invalid MCP request"
+                    } else {
+                        val handled = try {
+                            requestHandler.handle(json)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Log.e(TAG, "Could not process MCP request.", error)
+                            McpResponse(500, "Internal server error")
+                        }
+                        handled.status to handled.body
+                    }
+                }
             }
             val bytes = response.toByteArray(Charsets.UTF_8)
-            val reason = when (status) { 200 -> "OK"; 202 -> "Accepted"; 204 -> "No Content"; 401 -> "Unauthorized"; 404 -> "Not Found"; else -> "Method Not Allowed" }
+            val reason = when (status) {
+                200 -> "OK"
+                202 -> "Accepted"
+                204 -> "No Content"
+                400 -> "Bad Request"
+                401 -> "Unauthorized"
+                404 -> "Not Found"
+                405 -> "Method Not Allowed"
+                else -> "Internal Server Error"
+            }
             val output = peer.getOutputStream()
             output.write("HTTP/1.1 $status $reason\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
             output.write(bytes)
@@ -131,6 +163,7 @@ class McpBridgeService : Service() {
         private const val PREFS = "daymark_agent_bridge"
         private const val KEY_TOKEN = "token"
         private const val KEY_ENABLED = "enabled"
+        private const val TAG = "McpBridgeService"
 
         fun isEnabled(context: android.content.Context): Boolean =
             context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)

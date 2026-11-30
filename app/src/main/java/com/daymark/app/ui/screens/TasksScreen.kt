@@ -3,16 +3,15 @@ package com.daymark.app.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,10 +48,10 @@ fun TasksScreen(
     val filter = TaskFilter.entries.firstOrNull { it.name == selected } ?: TaskFilter.TODAY
     val today = rememberDaymarkNow().toLocalDate().toEpochDay()
 
-    val (open, completed, filtered) = remember(tasks, filter, today) {
+    val filtered = remember(tasks, filter, today) {
         val o = tasks.filter { !it.archived && it.status != "COMPLETED" && it.status != "SKIPPED" }
         val c = tasks.filter { !it.archived && it.status == "COMPLETED" }.sortedByDescending { it.completedAtMillis }
-        val f = when (filter) {
+        when (filter) {
             TaskFilter.FOCUS -> o.filter { it.dueEpochDay != null && it.dueEpochDay <= today }
                 .sortedWith(compareBy<TaskEntity> { it.dueEpochDay }.thenByDescending { it.priorityRank() }.thenBy { it.dueMinuteOfDay ?: Int.MAX_VALUE })
             TaskFilter.TODAY -> o.filter { it.dueEpochDay == today }.sortedWith(taskSort())
@@ -62,7 +61,6 @@ fun TasksScreen(
             TaskFilter.COMPLETED -> c
             TaskFilter.ALL -> (o + c).sortedWith(taskSort())
         }
-        Triple(o, c, f)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -79,69 +77,73 @@ fun TasksScreen(
                 )
             }
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        SoftCard(
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
         ) {
             if (filtered.isEmpty()) {
-                item {
-                    EmptyState(
-                        title = when (filter) {
-                            TaskFilter.FOCUS -> "Nothing needs your attention."
-                            TaskFilter.TODAY -> "Your day is clear."
-                            TaskFilter.UPCOMING -> "Nothing scheduled ahead."
-                            TaskFilter.OVERDUE -> "No overdue tasks."
-                            TaskFilter.ANYTIME -> "No unscheduled tasks."
-                            TaskFilter.COMPLETED -> "Completed tasks will live here."
-                            TaskFilter.ALL -> "Your task list is ready."
-                        },
-                        message = when (filter) {
-                            TaskFilter.FOCUS -> "You’re clear for now. Today’s tasks and overdue items will collect here."
-                            TaskFilter.TODAY -> "Give something important a place in today."
-                            TaskFilter.UPCOMING -> "Tasks with a future date will appear here."
-                            TaskFilter.OVERDUE -> "Anything unfinished stays visible here without judgment."
-                            TaskFilter.ANYTIME -> "Keep flexible tasks here until you’re ready to schedule them."
-                            TaskFilter.COMPLETED -> "Your completed history stays on this device."
-                            TaskFilter.ALL -> "Start with a task, then add a date or reminder when it helps."
-                        },
-                        actionLabel = if (filter == TaskFilter.COMPLETED || filter == TaskFilter.OVERDUE) null else "Add a task",
-                        onAction = if (filter == TaskFilter.COMPLETED || filter == TaskFilter.OVERDUE) null else onCreateTask,
-                        modifier = Modifier.padding(top = 25.dp)
-                    )
-                }
+                EmptyState(
+                    title = when (filter) {
+                        TaskFilter.FOCUS -> "Nothing needs your attention."
+                        TaskFilter.TODAY -> "Your day is clear."
+                        TaskFilter.UPCOMING -> "Nothing scheduled ahead."
+                        TaskFilter.OVERDUE -> "No overdue tasks."
+                        TaskFilter.ANYTIME -> "No unscheduled tasks."
+                        TaskFilter.COMPLETED -> "Completed tasks will live here."
+                        TaskFilter.ALL -> "Your task list is ready."
+                    },
+                    message = when (filter) {
+                        TaskFilter.FOCUS -> "You’re clear for now. Today’s tasks and overdue items will collect here."
+                        TaskFilter.TODAY -> "Give something important a place in today."
+                        TaskFilter.UPCOMING -> "Tasks with a future date will appear here."
+                        TaskFilter.OVERDUE -> "Anything unfinished stays visible here without judgment."
+                        TaskFilter.ANYTIME -> "Keep flexible tasks here until you’re ready to schedule them."
+                        TaskFilter.COMPLETED -> "Your completed history stays on this device."
+                        TaskFilter.ALL -> "Start with a task, then add a date or reminder when it helps."
+                    },
+                    actionLabel = if (filter == TaskFilter.COMPLETED || filter == TaskFilter.OVERDUE) null else "Add a task",
+                    onAction = if (filter == TaskFilter.COMPLETED || filter == TaskFilter.OVERDUE) null else onCreateTask,
+                    modifier = Modifier.fillMaxSize()
+                )
             } else {
-                item(key = "header_summary") {
-                    Text(
-                        when (filter) {
-                            TaskFilter.FOCUS -> "FOCUS · ${filtered.size} ${if (filtered.size == 1) "TASK" else "TASKS"}"
-                            TaskFilter.TODAY -> "TODAY · ${filtered.size} ${if (filtered.size == 1) "TASK" else "TASKS"}"
-                            TaskFilter.UPCOMING -> "UPCOMING · ${filtered.size}"
-                            TaskFilter.OVERDUE -> "OVERDUE · ${filtered.size}"
-                            TaskFilter.ANYTIME -> "WITHOUT A DATE · ${filtered.size}"
-                            TaskFilter.COMPLETED -> "COMPLETED · ${filtered.size}"
-                            TaskFilter.ALL -> "ALL TASKS · ${filtered.size}"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (filter == TaskFilter.OVERDUE && filtered.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = .8f.sp
-                    )
-                }
-                items(filtered, key = { it.id }) { task ->
-                    SoftCard(modifier = Modifier.fillMaxWidth().animateItem()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 96.dp)
+                ) {
+                    item(key = "header_summary") {
+                        Text(
+                            when (filter) {
+                                TaskFilter.FOCUS -> "FOCUS · ${filtered.size} ${if (filtered.size == 1) "TASK" else "TASKS"}"
+                                TaskFilter.TODAY -> "TODAY · ${filtered.size} ${if (filtered.size == 1) "TASK" else "TASKS"}"
+                                TaskFilter.UPCOMING -> "UPCOMING · ${filtered.size}"
+                                TaskFilter.OVERDUE -> "OVERDUE · ${filtered.size}"
+                                TaskFilter.ANYTIME -> "WITHOUT A DATE · ${filtered.size}"
+                                TaskFilter.COMPLETED -> "COMPLETED · ${filtered.size}"
+                                TaskFilter.ALL -> "ALL TASKS · ${filtered.size}"
+                            },
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (filter == TaskFilter.OVERDUE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            letterSpacing = .8f.sp
+                        )
+                    }
+                    itemsIndexed(filtered, key = { _, task -> task.id }) { index, task ->
                         TaskRow(
                             task = task,
                             use24HourClock = preferences.use24HourClock,
                             onToggle = { onToggleTask(task) },
                             onOpen = { onOpenTask(task) },
                             onDelete = onDeleteTask?.let { { it(task) } },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            modifier = Modifier.animateItem().padding(horizontal = 4.dp, vertical = 2.dp)
                         )
+                        if (index < filtered.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 56.dp, end = 8.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f)
+                            )
+                        }
                     }
                 }
-            }
-            if (filter != TaskFilter.TODAY && open.any { it.dueEpochDay == today } && filtered.isNotEmpty()) {
-                item(key = "today_spacer") { Spacer(Modifier.height(6.dp)) }
             }
         }
     }

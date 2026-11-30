@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.daymark.app.DaymarkApplication
@@ -13,8 +14,10 @@ import com.daymark.app.data.DaymarkRepository
 import com.daymark.app.data.ReminderEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
 class ReminderReceiver : BroadcastReceiver() {
@@ -132,13 +135,16 @@ class ReminderReceiver : BroadcastReceiver() {
                             lastDeliveredAtMillis = System.currentTimeMillis()
                         )
                     )
-                } catch (_: SecurityException) {
-                    // Permission can be revoked after the alarm fires. Keep it undelivered so
-                    // a later permission grant/reconcile can retry within the late-reminder window.
+                } catch (error: SecurityException) {
+                    Log.w(TAG, "Notification permission was revoked before reminder delivery.", error)
                 }
                 }
-            } catch (_: Exception) {
-                // A damaged/stale reminder must not crash the application process or lose other data.
+            } catch (timeout: TimeoutCancellationException) {
+                Log.w(TAG, "Reminder delivery exceeded its time limit.", timeout)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not deliver reminder.", error)
             } finally {
                 pendingResult.finish()
             }
@@ -151,5 +157,6 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_REMINDER_ID = "daymark.reminder_id"
         const val EXTRA_ALARM_KEY = "daymark.alarm_key"
         const val EXTRA_TITLE = "daymark.title"
+        private const val TAG = "ReminderReceiver"
     }
 }

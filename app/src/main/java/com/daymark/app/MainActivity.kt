@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.enableEdgeToEdge
+import com.daymark.app.notifications.ReminderReceiver
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.daymark.app.ui.DaymarkApp
 
@@ -33,10 +34,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyNotificationTarget(intent: Intent?) {
-        val type = intent?.getStringExtra("daymark.owner_type") ?: return
-        val id = intent.getStringExtra("daymark.owner_id") ?: return
-        intent.removeExtra("daymark.owner_type")
-        intent.removeExtra("daymark.owner_id")
+        val type = intent?.getStringExtra(ReminderReceiver.EXTRA_OWNER_TYPE) ?: return
+        val id = intent.getStringExtra(ReminderReceiver.EXTRA_OWNER_ID) ?: return
+        intent.removeExtra(ReminderReceiver.EXTRA_OWNER_TYPE)
+        intent.removeExtra(ReminderReceiver.EXTRA_OWNER_ID)
         notificationTarget.value = type to id
     }
 }

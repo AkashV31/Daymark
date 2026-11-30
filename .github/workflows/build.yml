@@ -30,7 +30,18 @@ jobs:
     - name: Build Debug APK
       run: ./gradlew assembleDebug --no-daemon
 
-    - name: Build Release APK (exercises R8 minification and resource shrinking)
+    - name: Generate temporary release signing key
+      shell: bash
+      run: |
+        PASSWORD="$(openssl rand -hex 32)"
+        echo "KEYSTORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+        echo "KEY_ALIAS=daymark-ci" >> "$GITHUB_ENV"
+        echo "KEY_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+        keytool -genkeypair -noprompt -storetype JKS -keystore daymark-release.jks -alias daymark-ci \
+          -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Daymark CI Verification" \
+          -storepass "$PASSWORD" -keypass "$PASSWORD"
+
+    - name: Build Release APK (temporary CI signing; not for distribution)
       run: ./gradlew assembleRelease --no-daemon
 
     - name: Upload Debug APK artifact
@@ -38,9 +49,3 @@ jobs:
       with:
         name: daymark-debug-apk
         path: app/build/outputs/apk/debug/*.apk
-
-    - name: Upload Release APK artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: daymark-release-apk
-        path: app/build/outputs/apk/release/*.apk

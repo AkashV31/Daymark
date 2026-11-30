@@ -47,6 +47,7 @@ import com.daymark.app.data.GoalEntity
 import com.daymark.app.data.ProjectEntity
 import com.daymark.app.data.TaskCompletionEntity
 import com.daymark.app.data.TaskEntity
+import com.daymark.app.domain.CompletionInsights
 import com.daymark.app.ui.formatDay
 import com.daymark.app.ui.remainingLabel
 import com.daymark.app.ui.MoreDestination
@@ -420,17 +421,15 @@ fun InsightsScreen(
     val today = LocalDate.now()
     val start = today.minusDays(6)
     val insights = remember(tasks, completions, goals, activities, today) {
-        val wc = completions.filter { LocalDate.ofEpochDay(it.occurrenceDateEpochDay) in start..today }
+        val weekly = CompletionInsights.lastSevenDays(completions, today, ZoneId.systemDefault())
+        val wc = weekly.completions
         val wt = tasks.filter { task ->
             task.dueEpochDay?.let { LocalDate.ofEpochDay(it) in start..today } == true
         }
         val planned = (wt.map { it.id } + wc.map { it.taskId }).toSet().size
         val completedCount = wc.map { it.taskId }.toSet().size
         val cr = if (planned == 0) 0 else (completedCount * 100 / planned).coerceAtMost(100)
-        val d = (0L..6L).map { offset ->
-            val date = today.minusDays(6 - offset)
-            date to wc.count { it.occurrenceDateEpochDay == date.toEpochDay() }
-        }
+        val d = weekly.dailyCounts
         val mv = (d.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
         val mp = d.maxByOrNull { it.second }?.takeIf { it.second > 0 }?.first
         val od = tasks.count { it.status != "COMPLETED" && !it.archived && it.dueEpochDay?.let { day -> day < today.toEpochDay() } == true }

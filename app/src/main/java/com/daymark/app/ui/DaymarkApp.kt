@@ -24,7 +24,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Notes
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -93,6 +93,7 @@ import com.daymark.app.ui.sheets.QuickCaptureSheet
 import com.daymark.app.ui.sheets.SearchSheet
 import com.daymark.app.ui.sheets.TaskEditorSheet
 import com.daymark.app.ui.theme.DaymarkTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 
 private enum class MainTab(val label: String) { HOME("Home"), SCHEDULE("Schedule"), TASKS("Tasks"), NOTES("Notes"), MORE("More") }
@@ -226,23 +227,39 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
         }
     }
     LaunchedEffect(target) {
-        target?.first?.let { type ->
-            selectedTabName = when (type) {
-                "TASK" -> MainTab.TASKS.name
-                "EVENT" -> MainTab.SCHEDULE.name
-                "DEADLINE" -> MainTab.MORE.name.also { moreBackStack = listOf(MoreDestination.HUB.name, MoreDestination.DEADLINES.name) }
-                else -> MainTab.HOME.name
-            }
-        }
-    }
-    LaunchedEffect(target, tasks, events, deadlines) {
         val request = target ?: return@LaunchedEffect
-        when (request.first) {
-            "TASK" -> tasks.firstOrNull { it.id == request.second }?.let { editingTask = it; editorKind = CreateKind.TASK }
-            "EVENT" -> events.firstOrNull { it.id == request.second }?.let { editingEvent = it; editorKind = CreateKind.EVENT }
-            "DEADLINE" -> deadlines.firstOrNull { it.id == request.second }?.let { editingDeadline = it; editorKind = CreateKind.DEADLINE }
+        selectedTabName = when (request.first) {
+            "TASK" -> MainTab.TASKS.name
+            "EVENT" -> MainTab.SCHEDULE.name
+            "DEADLINE" -> MainTab.MORE.name.also {
+                moreBackStack = listOf(MoreDestination.HUB.name, MoreDestination.DEADLINES.name)
+            }
+            else -> MainTab.HOME.name
         }
-        notificationTarget.value = null
+        try {
+            when (request.first) {
+                "TASK" -> viewModel.getTask(request.second)?.takeUnless { it.archived }?.let {
+                    editingTask = it
+                    editorKind = CreateKind.TASK
+                }
+                "EVENT" -> viewModel.getEvent(request.second)?.takeUnless { it.archived }?.let {
+                    editingEvent = it
+                    editorKind = CreateKind.EVENT
+                }
+                "DEADLINE" -> viewModel.getDeadline(request.second)?.takeUnless { it.archived }?.let {
+                    editingDeadline = it
+                    editorKind = CreateKind.DEADLINE
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            snackbarHostState.showSnackbar(
+                error.message?.takeIf { it.isNotBlank() } ?: "Could not open this reminder."
+            )
+        } finally {
+            notificationTarget.value = null
+        }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -282,7 +299,7 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                 )
             },
             bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
                     MainTab.entries.forEach { tab ->
                         NavigationBarItem(
                             selected = selectedTab == tab,
@@ -295,7 +312,7 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                                     MainTab.HOME -> Icons.Rounded.Home
                                     MainTab.SCHEDULE -> Icons.Rounded.CalendarMonth
                                     MainTab.TASKS -> Icons.Rounded.Checklist
-                                    MainTab.NOTES -> Icons.Rounded.Notes
+                                    MainTab.NOTES -> Icons.AutoMirrored.Rounded.Notes
                                     MainTab.MORE -> Icons.Rounded.MoreHoriz
                                 }
                                 Icon(icon, contentDescription = tab.label)

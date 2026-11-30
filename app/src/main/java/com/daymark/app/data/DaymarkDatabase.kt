@@ -34,6 +34,9 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE seriesId = :seriesId AND archived = 0 ORDER BY occurrenceIndex, dueEpochDay")
     suspend fun getSeries(seriesId: String): List<TaskEntity>
 
+    @Query("SELECT * FROM tasks WHERE seriesId = :seriesId OR id = :seriesId ORDER BY occurrenceIndex, dueEpochDay")
+    suspend fun getSeriesForDeletion(seriesId: String): List<TaskEntity>
+
     @Query("SELECT * FROM tasks WHERE archived = 0 AND (lower(title) LIKE '%' || lower(:query) || '%' OR lower(description) LIKE '%' || lower(:query) || '%' OR lower(category) LIKE '%' || lower(:query) || '%') ORDER BY dueEpochDay IS NULL, dueEpochDay LIMIT 100")
     suspend fun search(query: String): List<TaskEntity>
 
@@ -346,6 +349,9 @@ interface TaskCompletionDao {
     @Query("SELECT * FROM task_completions")
     suspend fun getAll(): List<TaskCompletionEntity>
 
+    @Query("SELECT * FROM task_completions WHERE taskId = :taskId")
+    suspend fun getForTask(taskId: String): List<TaskCompletionEntity>
+
     @Query("DELETE FROM task_completions WHERE taskId = :taskId")
     suspend fun deleteForTask(taskId: String)
 
@@ -363,6 +369,12 @@ interface GoalActivityDao {
 
     @Query("SELECT * FROM goal_activities")
     suspend fun getAll(): List<GoalActivityEntity>
+
+    @Query("SELECT * FROM goal_activities WHERE taskId = :taskId")
+    suspend fun getForTask(taskId: String): List<GoalActivityEntity>
+
+    @Query("SELECT * FROM goal_activities WHERE goalId = :goalId AND activityEpochDay = :day LIMIT 1")
+    suspend fun getForGoalAndDay(goalId: String, day: Long): GoalActivityEntity?
 
     @Upsert
     suspend fun upsert(item: GoalActivityEntity)
@@ -414,6 +426,9 @@ interface TagDao {
 
     @Query("SELECT * FROM task_tag_cross_ref")
     suspend fun getTaskCrossRefs(): List<TaskTagCrossRef>
+
+    @Query("SELECT * FROM task_tag_cross_ref WHERE taskId = :taskId")
+    suspend fun getTaskCrossRefsForTask(taskId: String): List<TaskTagCrossRef>
 
     @Query("SELECT * FROM note_tag_cross_ref")
     suspend fun getNoteCrossRefs(): List<NoteTagCrossRef>

@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
 
 /** MCP JSON-RPC methods and Daymark task tools, independent of the HTTP socket lifecycle. */
 internal class McpRequestHandler(private val app: DaymarkApplication) {
@@ -32,12 +33,47 @@ internal class McpRequestHandler(private val app: DaymarkApplication) {
         val result = when (params.optString("name")) {
             TOOL_LIST_TASKS -> listTasks()
             TOOL_CREATE_TASK -> {
-                if (arguments.optString("title").isBlank()) return error(id, INVALID_PARAMS, "title is required")
-                createTask(arguments)
+                val title = arguments.stringValue("title")?.trim()
+                if (title.isNullOrBlank()) return error(id, INVALID_PARAMS, "title is required")
+                if (arguments.has("description") && !arguments.isNull("description") &&
+                    arguments.stringValue("description") == null
+                ) return error(id, INVALID_PARAMS, "description must be a string")
+                val priority = arguments.stringValue("priority")?.uppercase() ?: "NORMAL"
+                if (arguments.has("priority") && !arguments.isNull("priority") &&
+                    arguments.stringValue("priority") == null
+                ) return error(id, INVALID_PARAMS, "priority must be a string")
+                if (priority !in PRIORITIES) return error(id, INVALID_PARAMS, "priority is not supported")
+                val dueEpochDay = arguments.longValue("dueEpochDay")
+                if (arguments.has("dueEpochDay") && !arguments.isNull("dueEpochDay") && dueEpochDay == null) {
+                    return error(id, INVALID_PARAMS, "dueEpochDay must be an integer")
+                }
+                if (dueEpochDay != null && dueEpochDay !in LocalDate.MIN.toEpochDay()..LocalDate.MAX.toEpochDay()) {
+                    return error(id, INVALID_PARAMS, "dueEpochDay is outside the supported date range")
+                }
+                val dueMinuteOfDay = arguments.intValue("dueMinuteOfDay")
+                if (arguments.has("dueMinuteOfDay") && !arguments.isNull("dueMinuteOfDay") &&
+                    (dueMinuteOfDay == null || dueMinuteOfDay !in 0 until MINUTES_PER_DAY)
+                ) return error(id, INVALID_PARAMS, "dueMinuteOfDay must be between 0 and 1439")
+                val reminderOffsets = arguments.nonNegativeIntArray("reminderOffsetsMinutes")
+                if (arguments.has("reminderOffsetsMinutes") && !arguments.isNull("reminderOffsetsMinutes") &&
+                    reminderOffsets == null
+                ) return error(id, INVALID_PARAMS, "reminderOffsetsMinutes must contain non-negative integers")
+                createTask(
+                    title = title,
+                    description = arguments.stringValue("description").orEmpty(),
+                    priority = priority,
+                    dueEpochDay = dueEpochDay,
+                    dueMinuteOfDay = dueMinuteOfDay,
+                    reminderOffsets = reminderOffsets.orEmpty()
+                )
             }
             TOOL_COMPLETE_TASK -> {
-                if (arguments.optString("taskId").isBlank()) return error(id, INVALID_PARAMS, "taskId is required")
-                completeTask(arguments)
+                val taskId = arguments.stringValue("taskId")?.trim()
+                if (taskId.isNullOrBlank()) return error(id, INVALID_PARAMS, "taskId is required")
+                val task = withContext(Dispatchers.IO) { app.repository.getTask(taskId) }
+                    ?: return error(id, INVALID_PARAMS, "Task not found")
+                if (task.archived) return error(id, INVALID_PARAMS, "Task not found")
+                completeTask(taskId)
             }
             else -> return error(id, INVALID_PARAMS, "Unknown Daymark tool")
         }
@@ -54,18 +90,21 @@ internal class McpRequestHandler(private val app: DaymarkApplication) {
         return toolResult(lines)
     }
 
-    private suspend fun createTask(arguments: JSONObject): JSONObject {
-        val title = arguments.optString("title").trim()
-
+    private suspend fun createTask(
+        title: String,
+        description: String,
+        priority: String,
+        dueEpochDay: Long?,
+        dueMinuteOfDay: Int?,
+        reminderOffsets: Set<Int>
+    ): JSONObject {
         val task = TaskEntity(
             title = title,
-            description = arguments.optString("description"),
-            priority = arguments.optString("priority", "NORMAL").uppercase()
-                .takeIf { it in PRIORITIES } ?: "NORMAL",
-            dueEpochDay = arguments.longOrNull("dueEpochDay"),
-            dueMinuteOfDay = arguments.intOrNull("dueMinuteOfDay")?.coerceIn(0, MINUTES_PER_DAY - 1)
+            description = description,
+            priority = priority,
+            dueEpochDay = dueEpochDay,
+            dueMinuteOfDay = dueMinuteOfDay
         )
-        val reminderOffsets = arguments.optJSONArray("reminderOffsetsMinutes").toNonNegativeIntSet()
         withContext(Dispatchers.IO) {
             app.repository.saveTask(task, reminderOffsets = reminderOffsets)
             ReminderScheduler(app).rescheduleAll()
@@ -75,8 +114,7 @@ internal class McpRequestHandler(private val app: DaymarkApplication) {
         return toolResult("Created task ${task.id}: ${task.title} ($reminderDescription)")
     }
 
-    private suspend fun completeTask(arguments: JSONObject): JSONObject {
-        val taskId = arguments.optString("taskId").trim()
+    private suspend fun completeTask(taskId: String): JSONObject {
         withContext(Dispatchers.IO) {
             app.repository.completeTask(taskId)
             ReminderScheduler(app).rescheduleAll()
@@ -97,8 +135,8 @@ internal class McpRequestHandler(private val app: DaymarkApplication) {
             .put("description", stringSchema())
             .put("priority", JSONObject().put("type", "string").put("enum", JSONArray(PRIORITIES)))
             .put("dueEpochDay", integerSchema())
-            .put("dueMinuteOfDay", integerSchema())
-            .put("reminderOffsetsMinutes", JSONObject().put("type", "array").put("items", integerSchema())))
+            .put("dueMinuteOfDay", integerSchema().put("minimum", 0).put("maximum", MINUTES_PER_DAY - 1))
+            .put("reminderOffsetsMinutes", JSONObject().put("type", "array").put("items", integerSchema().put("minimum", 0))))
 
     private fun emptySchema() = JSONObject().put("type", "object")
 
@@ -124,18 +162,35 @@ internal class McpRequestHandler(private val app: DaymarkApplication) {
             .put("error", JSONObject().put("code", code).put("message", message)).toString()
     )
 
-    private fun JSONArray?.toNonNegativeIntSet(): Set<Int> = buildSet {
-        if (this@toNonNegativeIntSet == null) return@buildSet
-        repeat(this@toNonNegativeIntSet.length()) { index ->
-            this@toNonNegativeIntSet!!.optInt(index, INVALID_OFFSET).takeIf { it >= 0 }?.let(::add)
-        }
+    private fun JSONObject.stringValue(key: String): String? = opt(key) as? String
+
+    private fun JSONObject.longValue(key: String): Long? = when (val value = opt(key)) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> null
     }
 
-    private fun JSONObject.longOrNull(key: String): Long? =
-        if (has(key) && !isNull(key)) optLong(key) else null
+    private fun JSONObject.intValue(key: String): Int? = when (val value = opt(key)) {
+        is Int -> value
+        is Long -> value.takeIf { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }?.toInt()
+        else -> null
+    }
 
-    private fun JSONObject.intOrNull(key: String): Int? =
-        if (has(key) && !isNull(key)) optInt(key) else null
+    private fun JSONObject.nonNegativeIntArray(key: String): Set<Int>? {
+        if (!has(key) || isNull(key)) return emptySet()
+        val values = optJSONArray(key) ?: return null
+        val parsed = linkedSetOf<Int>()
+        for (index in 0 until values.length()) {
+            val value = when (val item = values.opt(index)) {
+                is Int -> item
+                is Long -> item.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt()
+                else -> null
+            } ?: return null
+            if (value < 0) return null
+            parsed += value
+        }
+        return parsed
+    }
 
     companion object {
         private const val PROTOCOL_VERSION = "2025-03-26"
@@ -146,7 +201,6 @@ internal class McpRequestHandler(private val app: DaymarkApplication) {
         private const val TOOL_COMPLETE_TASK = "daymark_complete_task"
         private const val MAX_LISTED_TASKS = 250
         private const val MINUTES_PER_DAY = 1440
-        private const val INVALID_OFFSET = -1
         private const val METHOD_NOT_FOUND = -32601
         private const val INVALID_PARAMS = -32602
         private val PRIORITIES = setOf("LOW", "NORMAL", "HIGH", "CRITICAL")

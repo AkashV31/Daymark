@@ -1,6 +1,6 @@
 # Daymark — Release Hardening, Delete, Notifications, Brand, Motion & Themes
 
-This release hardens Daymark for offline personal organisation and the shareholder presentation. It eliminates crashes, fixes silent data-correctness bugs and concurrency races, restores full audibility to reminder notifications with an alpha-knockout status bar icon, introduces ubiquitous deletion with Undo snapshots across all records, restructures navigation with predictive BackHandler, splits theme mode and accent colors with Room migration v2 (offering 10 custom palettes with tinted surfaces and dynamic Material You), introduces a unified brand mark with evenOdd negative space, establishes a lightweight 60fps motion system, hardens release builds with R8 shrinking, and opens an on-device SLM assistant seam—all under a strict 100% offline guarantee with zero network permissions.
+This release hardens Daymark for offline-first personal organisation and the shareholder presentation. It eliminates crashes, fixes silent data-correctness bugs and concurrency races, restores full audibility to reminder notifications with an alpha-knockout status bar icon, introduces ubiquitous deletion with Undo snapshots across all records, restructures navigation with predictive BackHandler, splits theme mode and accent colors with Room migration v2 (offering 10 custom palettes with tinted surfaces and dynamic Material You), introduces a unified brand mark with evenOdd negative space, establishes a lightweight 60fps motion system, hardens release builds with R8 shrinking, and opens an on-device SLM assistant seam. Daymark has no cloud sync or telemetry; its optional agent bridge uses the local network only while explicitly enabled.
 
 ---
 
@@ -173,9 +173,9 @@ This release hardens Daymark for offline personal organisation and the sharehold
 - **Release Build Verification & Hardened Proguard Rules**
   - **Files:** [`app/build.gradle.kts`](app/build.gradle.kts), [`app/proguard-rules.pro`](app/proguard-rules.pro), [`.github/workflows/build.yml`](.github/workflows/build.yml)
   - **Details:**
-    - Hardcoded signing passwords completely removed; release signing only configures when environment variables are supplied.
+    - Hardcoded signing passwords and debug-key release fallback removed; release packaging requires the ignored `daymark-release.jks` plus `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`.
     - `proguard-rules.pro` hardened with real Room class keep rules (`-keep class com.daymark.app.data.** { *; }`) and canonical `kotlinx.serialization` rules.
-    - CI builds both `assembleDebug` and `assembleRelease`, actively exercising R8 shrinking and resource minimization.
+    - CI builds debug and test variants, then exercises R8 shrinking and resource minimization with a temporary signer; CI release APKs are not distributed.
 - **Removed dead code**
   - **Files:** [`app/src/main/java/com/daymark/app/notifications/NotificationSoundImporter.kt`](app/src/main/java/com/daymark/app/notifications/NotificationSoundImporter.kt), [`app/src/main/java/com/daymark/app/notifications/ReminderScheduler.kt`](app/src/main/java/com/daymark/app/notifications/ReminderScheduler.kt), [`app/src/main/java/com/daymark/app/notifications/NotificationChannels.kt`](app/src/main/java/com/daymark/app/notifications/NotificationChannels.kt)
   - **Details:** Dropped dead pre-Q `MediaScannerConnection` branch, dead `testChannelId()`, unused `val pref`, and renamed `LazySettingsContent` to `SettingsContent`.
@@ -199,12 +199,14 @@ This release hardens Daymark for offline personal organisation and the sharehold
 
 ---
 
-## 12. Offline Guarantee
+## 12. Local-First Privacy
 
-- **No Network Dependency & No `INTERNET` Permission**
-  - `AndroidManifest.xml` only requests:
+- **No Cloud Sync, Analytics, or Telemetry**
+  - Relevant manifest permissions include:
     - `android.permission.POST_NOTIFICATIONS`
     - `android.permission.SCHEDULE_EXACT_ALARM`
     - `android.permission.RECEIVE_BOOT_COMPLETED`
     - `android.permission.VIBRATE`
-  - Zero analytics, zero telemetry, and zero remote network requests. Daymark remains 100% offline-first.
+    - `android.permission.FOREGROUND_SERVICE` and `android.permission.FOREGROUND_SERVICE_SPECIAL_USE` for the user-enabled local MCP server.
+    - `android.permission.INTERNET` for the optional, token-authenticated MCP bridge.
+  - Daymark does not send productivity data to an external service. The bridge exposes task tools over the local network only while enabled.

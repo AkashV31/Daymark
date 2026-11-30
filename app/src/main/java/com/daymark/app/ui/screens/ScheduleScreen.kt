@@ -230,6 +230,7 @@ fun ScheduleScreen(
                         ScheduleTimelineRow(
                             row = row,
                             use24HourClock = preferences.use24HourClock,
+                            modifier = Modifier.animateItem(),
                             onClick = {
                                 when (row.type) {
                                     "TASK" -> tasks.firstOrNull { it.id == row.id }?.let(onOpenTask)
@@ -325,8 +326,8 @@ private fun MonthCalendar(
 }
 
 @Composable
-private fun ScheduleTimelineRow(row: ScheduleRow, use24HourClock: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+private fun ScheduleTimelineRow(row: ScheduleRow, use24HourClock: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(Modifier.width(62.dp).padding(top = 11.dp), horizontalAlignment = Alignment.End) {
             Text(
                 if (row.minute == null) "All day" else formatTime(row.minute, use24HourClock),

@@ -27,8 +27,8 @@ import com.daymark.app.data.RecurringDeleteScope
 import com.daymark.app.notifications.NotificationChannels
 import com.daymark.app.notifications.NotificationSoundImporter
 import com.daymark.app.notifications.ReminderScheduler
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asSharedFlow
@@ -65,10 +65,6 @@ class DaymarkViewModel(
     private val _messages = MutableSharedFlow<UserMessage>(extraBufferCapacity = 8)
     val messages = _messages.asSharedFlow()
     private val scheduler by lazy { ReminderScheduler(app) }
-    private val errorHandler = CoroutineExceptionHandler { _, error ->
-        _messages.tryEmit(UserMessage(error.message?.takeIf { it.isNotBlank() } ?: "Daymark could not complete that action."))
-    }
-
     private suspend fun emitMessage(text: String, actionLabel: String? = null, action: (suspend () -> Unit)? = null) {
         _messages.emit(UserMessage(text, actionLabel, action))
     }
@@ -146,7 +142,7 @@ class DaymarkViewModel(
 
     fun deleteRecurringTask(taskId: String, scope: RecurringDeleteScope) = launchSafe {
         val snapshot = repository.deleteRecurringTask(taskId, scope) ?: return@launchSafe
-        scheduler.cancelPosted(DaymarkRepository.OWNER_TASK, taskId)
+        snapshot.taskIds.forEach { scheduler.cancelPosted(DaymarkRepository.OWNER_TASK, it) }
         scheduler.rescheduleAll()
         emitMessage(
             text = "\"${snapshot.task.title}\" deleted",
@@ -345,7 +341,12 @@ class DaymarkViewModel(
     fun sendTestNotification() = launchSafe {
         val soundId = preferences.value.notificationSoundId
         val imported = repository.getSound(soundId)?.takeIf { !it.isBuiltIn }?.contentUri?.let { Uri.parse(it) }
-        val sent = NotificationChannels.postTest(app, soundId, imported)
+        val sent = NotificationChannels.postTest(
+            app,
+            soundId,
+            imported,
+            loud = preferences.value.loudReminders
+        )
         emitMessage(if (sent) "Test notification sent." else "Allow Daymark notifications to test this sound.")
     }
 
@@ -380,10 +381,16 @@ class DaymarkViewModel(
 
     fun refreshReminders() = launchSafe { scheduler.rescheduleAll() }
 
+    suspend fun getTask(id: String): TaskEntity? = withContext(Dispatchers.IO) { repository.getTask(id) }
+    suspend fun getEvent(id: String): EventEntity? = withContext(Dispatchers.IO) { repository.getEvent(id) }
+    suspend fun getDeadline(id: String): DeadlineEntity? = withContext(Dispatchers.IO) { repository.getDeadline(id) }
+
     private fun launchSafe(block: suspend () -> Unit) {
-        viewModelScope.launch(errorHandler + Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 emitMessage(error.message?.takeIf { it.isNotBlank() } ?: "Daymark could not complete that action.")
             }

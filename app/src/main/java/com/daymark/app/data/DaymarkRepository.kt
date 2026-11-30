@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.daymark.app.domain.RecurrenceEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -320,6 +321,10 @@ class DaymarkRepository(private val database: DaymarkDatabase) {
 
     suspend fun getSound(soundId: String): NotificationSoundEntity? = database.soundDao().get(soundId)
 
+    suspend fun getTask(id: String): TaskEntity? = database.taskDao().get(id)
+    suspend fun getEvent(id: String): EventEntity? = database.eventDao().get(id)
+    suspend fun getDeadline(id: String): DeadlineEntity? = database.deadlineDao().get(id)
+
     suspend fun reminderOffsets(ownerType: String, ownerId: String): Set<Int> =
         database.reminderDao().forOwner(ownerType, ownerId).filter { it.enabled }.map { it.offsetMinutes }.toSet()
 
@@ -344,12 +349,20 @@ class DaymarkRepository(private val database: DaymarkDatabase) {
                 )
             )
             task.goalId?.let { goalId ->
+                val activityDay = Instant.ofEpochMilli(completedAtMillis)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDate()
+                    .toEpochDay()
+                val existingActivity = database.goalActivityDao().getForGoalAndDay(goalId, activityDay)
                 database.goalActivityDao().upsert(
-                    GoalActivityEntity(
-                        id = "$goalId:$occurrenceDay",
+                    existingActivity?.copy(
+                        taskId = existingActivity.taskId ?: task.id,
+                        meaningfulActivityCount = existingActivity.meaningfulActivityCount + 1
+                    ) ?: GoalActivityEntity(
+                        id = "$goalId:$activityDay",
                         goalId = goalId,
                         taskId = task.id,
-                        activityEpochDay = occurrenceDay,
+                        activityEpochDay = activityDay,
                         createdAtMillis = completedAtMillis
                     )
                 )
@@ -492,63 +505,70 @@ class DaymarkRepository(private val database: DaymarkDatabase) {
 
     suspend fun deleteTask(taskId: String): TaskSnapshot? = database.withTransaction {
         val task = database.taskDao().get(taskId) ?: return@withTransaction null
-        val subtasks = database.subTaskDao().getForTask(taskId)
-        val reminders = database.reminderDao().forOwner(OWNER_TASK, taskId).filter { it.enabled }.map { it.offsetMinutes }.toSet()
-        val completions = database.taskCompletionDao().getAll().filter { it.taskId == taskId }
+        val snapshot = snapshotTasks(listOf(task))
         database.taskDao().delete(taskId)
         database.reminderDao().deleteForOwner(OWNER_TASK, taskId)
-        TaskSnapshot(task, subtasks, reminders, completions)
+        snapshot
     }
 
     suspend fun deleteRecurringTask(taskId: String, scope: RecurringDeleteScope): TaskSnapshot? = database.withTransaction {
         val task = database.taskDao().get(taskId) ?: return@withTransaction null
-        val subtasks = database.subTaskDao().getForTask(taskId)
-        val reminders = database.reminderDao().forOwner(OWNER_TASK, taskId).filter { it.enabled }.map { it.offsetMinutes }.toSet()
-        val completions = database.taskCompletionDao().getAll().filter { it.taskId == taskId }
         val seriesId = task.seriesId ?: task.id
+        val series = database.taskDao().getSeriesForDeletion(seriesId).ifEmpty { listOf(task) }
+        val deletedTasks = when (scope) {
+            RecurringDeleteScope.THIS_OCCURRENCE -> listOf(task)
+            RecurringDeleteScope.THIS_AND_FUTURE -> {
+                val fromDay = task.dueEpochDay ?: LocalDate.now().toEpochDay()
+                series.filter { (it.dueEpochDay ?: 0L) >= fromDay }
+            }
+            RecurringDeleteScope.ENTIRE_SERIES -> series
+        }.ifEmpty { listOf(task) }
+        val snapshot = snapshotTasks(listOf(task) + deletedTasks.filterNot { it.id == task.id })
 
         when (scope) {
             RecurringDeleteScope.THIS_OCCURRENCE -> {
                 database.taskDao().delete(taskId)
                 database.reminderDao().deleteForOwner(OWNER_TASK, taskId)
             }
-            RecurringDeleteScope.THIS_AND_FUTURE -> {
-                val fromDay = task.dueEpochDay ?: LocalDate.now().toEpochDay()
-                val series = database.taskDao().getSeries(seriesId).filter { (it.dueEpochDay ?: 0L) >= fromDay }
-                series.forEach { occ ->
-                    database.reminderDao().deleteForOwner(OWNER_TASK, occ.id)
+            RecurringDeleteScope.THIS_AND_FUTURE, RecurringDeleteScope.ENTIRE_SERIES -> {
+                deletedTasks.forEach { occurrence ->
+                    database.taskDao().delete(occurrence.id)
+                    database.reminderDao().deleteForOwner(OWNER_TASK, occurrence.id)
                 }
-                database.taskDao().deleteSeriesFrom(seriesId, fromDay)
-            }
-            RecurringDeleteScope.ENTIRE_SERIES -> {
-                val series = database.taskDao().getSeries(seriesId)
-                series.forEach { occ ->
-                    database.reminderDao().deleteForOwner(OWNER_TASK, occ.id)
-                }
-                database.taskDao().deleteSeries(seriesId)
             }
         }
-        TaskSnapshot(task, subtasks, reminders, completions)
+        snapshot
     }
 
-    suspend fun restoreTask(snapshot: TaskSnapshot) = database.withTransaction {
-        database.taskDao().upsert(snapshot.task)
-        if (snapshot.subtasks.isNotEmpty()) {
-            database.subTaskDao().upsertAll(snapshot.subtasks)
-        }
-        if (snapshot.completions.isNotEmpty()) {
-            database.taskCompletionDao().upsertAll(snapshot.completions)
-        }
-        snapshot.reminderOffsets.forEach { offset ->
-            database.reminderDao().upsert(
-                ReminderEntity(
-                    id = reminderId(OWNER_TASK, snapshot.task.id, offset),
-                    ownerType = OWNER_TASK,
-                    ownerId = snapshot.task.id,
-                    offsetMinutes = offset,
-                    zoneId = ZoneId.systemDefault().id
-                )
+    private suspend fun snapshotTasks(tasks: List<TaskEntity>) = TaskSnapshot(
+        occurrences = tasks.map { task ->
+            TaskOccurrenceSnapshot(
+                task = task,
+                subtasks = database.subTaskDao().getForTask(task.id),
+                reminders = database.reminderDao().forOwner(OWNER_TASK, task.id),
+                completions = database.taskCompletionDao().getForTask(task.id),
+                taskTags = database.tagDao().getTaskCrossRefsForTask(task.id),
+                goalActivities = database.goalActivityDao().getForTask(task.id)
             )
+        }
+    )
+
+    suspend fun restoreTask(snapshot: TaskSnapshot) = database.withTransaction {
+        database.taskDao().upsertAll(snapshot.occurrences.map { it.task })
+        snapshot.occurrences.flatMap { it.subtasks }.takeIf { it.isNotEmpty() }?.let {
+            database.subTaskDao().upsertAll(it)
+        }
+        snapshot.occurrences.flatMap { it.reminders }.takeIf { it.isNotEmpty() }?.let {
+            database.reminderDao().upsertAll(it)
+        }
+        snapshot.occurrences.flatMap { it.completions }.takeIf { it.isNotEmpty() }?.let {
+            database.taskCompletionDao().upsertAll(it)
+        }
+        snapshot.occurrences.flatMap { it.taskTags }.takeIf { it.isNotEmpty() }?.let {
+            database.tagDao().upsertCrossRefs(it)
+        }
+        snapshot.occurrences.flatMap { it.goalActivities }.takeIf { it.isNotEmpty() }?.let {
+            database.goalActivityDao().upsertAll(it)
         }
     }
 
@@ -761,10 +781,19 @@ enum class RecurringDeleteScope {
 }
 
 data class TaskSnapshot(
+    val occurrences: List<TaskOccurrenceSnapshot>
+) {
+    val task: TaskEntity get() = occurrences.first().task
+    val taskIds: List<String> get() = occurrences.map { it.task.id }
+}
+
+data class TaskOccurrenceSnapshot(
     val task: TaskEntity,
     val subtasks: List<SubTaskEntity> = emptyList(),
-    val reminderOffsets: Set<Int> = emptySet(),
-    val completions: List<TaskCompletionEntity> = emptyList()
+    val reminders: List<ReminderEntity> = emptyList(),
+    val completions: List<TaskCompletionEntity> = emptyList(),
+    val taskTags: List<TaskTagCrossRef> = emptyList(),
+    val goalActivities: List<GoalActivityEntity> = emptyList()
 )
 
 data class EventSnapshot(

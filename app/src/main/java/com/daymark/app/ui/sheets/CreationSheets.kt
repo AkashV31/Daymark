@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Bolt
@@ -138,8 +140,8 @@ private fun CreateActionTile(kind: CreateKind, modifier: Modifier = Modifier, on
         CreateKind.DEADLINE -> Icons.Rounded.Flag to MaterialTheme.colorScheme.error
         CreateKind.PROJECT -> Icons.Rounded.WorkOutline to MaterialTheme.colorScheme.secondary
         CreateKind.GOAL -> Icons.Rounded.Flag to MaterialTheme.colorScheme.primary
-        CreateKind.COURSE -> Icons.Rounded.MenuBook to MaterialTheme.colorScheme.tertiary
-        CreateKind.NOTE -> Icons.Rounded.Notes to MaterialTheme.colorScheme.primary
+        CreateKind.COURSE -> Icons.AutoMirrored.Rounded.MenuBook to MaterialTheme.colorScheme.tertiary
+        CreateKind.NOTE -> Icons.AutoMirrored.Rounded.Notes to MaterialTheme.colorScheme.primary
         CreateKind.QUICK_CAPTURE -> Icons.Rounded.Bolt to MaterialTheme.colorScheme.tertiary
     }
     SoftCard(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), onClick = onClick) {
@@ -887,9 +889,8 @@ internal fun CourseEditorSheet(
                             IconButton(
                                 onClick = {
                                     modules = modules.filterIndexed { i, _ -> i != index }
-                                    if (modules.isNotEmpty()) {
-                                        progress = ((modules.count { it.isCompleted } * 100) / modules.size).toFloat()
-                                    }
+                                    progress = if (modules.isEmpty()) 0f
+                                    else ((modules.count { it.isCompleted } * 100) / modules.size).toFloat()
                                 },
                                 modifier = Modifier.size(32.dp)
                             ) {
@@ -950,6 +951,12 @@ private fun DateChooser(epochDay: Long?, onChange: (Long?) -> Unit, label: Strin
     var open by remember { mutableStateOf(false) }
     val selectedMillis = epochDay?.let { LocalDate.ofEpochDay(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }
     val state = rememberDatePickerState(initialSelectedDateMillis = selectedMillis ?: LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    LaunchedEffect(open, epochDay) {
+        if (open) {
+            state.selectedDateMillis = selectedMillis
+                ?: LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        }
+    }
     OutlinedButton(onClick = { open = true }, modifier = modifier.height(52.dp), shape = RoundedCornerShape(15.dp), contentPadding = PaddingValues(horizontal = 11.dp)) {
         Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(6.dp))

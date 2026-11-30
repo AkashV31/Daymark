@@ -44,8 +44,13 @@ object AssistantContextBuilder {
             } == true
         }
         val overdueTasks = openTasks.filter { it.dueEpochDay != null && it.dueEpochDay < todayEpoch }
-        val todaysEvents = events.filter { !it.archived && it.startEpochDay == todayEpoch }
-        val upcomingDeadlines = deadlines.filter { !it.archived && it.status != "COMPLETED" }
+        val todaysEvents = events.filter {
+            !it.archived && it.startEpochDay <= todayEpoch &&
+                (it.endEpochDay ?: it.startEpochDay) >= todayEpoch
+        }
+        val upcomingDeadlines = deadlines.filter {
+            !it.archived && it.status != "COMPLETED" && it.dueEpochDay >= todayEpoch
+        }
             .sortedBy { it.dueEpochDay }
             .take(5)
         val activeGoals = goals.filter { it.status == "ACTIVE" }
@@ -54,14 +59,21 @@ object AssistantContextBuilder {
         // Compute free time slots between 09:00 and 18:00
         val busyIntervals = mutableListOf<Pair<Int, Int>>()
         todaysEvents.forEach { event ->
-            val start = event.startMinuteOfDay ?: 0
-            val end = event.endMinuteOfDay ?: (start + 60)
-            busyIntervals.add(start to end)
+            val start = when {
+                event.isAllDay || event.startEpochDay < todayEpoch -> 0
+                else -> event.startMinuteOfDay ?: 0
+            }
+            val end = when {
+                event.isAllDay || (event.endEpochDay ?: event.startEpochDay) > todayEpoch -> 24 * 60
+                else -> event.endMinuteOfDay ?: (start + 60)
+            }
+            busyIntervals.add(start.coerceIn(0, 24 * 60) to end.coerceIn(0, 24 * 60))
         }
         todayTasks.forEach { task ->
             task.dueMinuteOfDay?.let { start ->
-                val duration = task.estimatedDurationMinutes ?: 30
-                busyIntervals.add(start to (start + duration))
+                val safeStart = start.coerceIn(0, 24 * 60 - 1)
+                val duration = (task.estimatedDurationMinutes ?: 30).coerceIn(1, 24 * 60)
+                busyIntervals.add(safeStart to (safeStart + duration).coerceAtMost(24 * 60))
             }
         }
         busyIntervals.sortBy { it.first }
@@ -71,9 +83,12 @@ object AssistantContextBuilder {
         val freeSlots = mutableListOf<TimeSlot>()
         var currentPointer = workStart
 
-        for ((bStart, bEnd) in busyIntervals) {
+        for ((rawStart, rawEnd) in busyIntervals) {
+            val bStart = rawStart.coerceIn(workStart, workEnd)
+            val bEnd = rawEnd.coerceIn(workStart, workEnd)
+            if (bEnd <= bStart) continue
             if (bStart > currentPointer && bStart - currentPointer >= 30) {
-                freeSlots.add(TimeSlot(currentPointer, minOf(bStart, workEnd)))
+                freeSlots.add(TimeSlot(currentPointer, bStart))
             }
             currentPointer = maxOf(currentPointer, bEnd)
             if (currentPointer >= workEnd) break

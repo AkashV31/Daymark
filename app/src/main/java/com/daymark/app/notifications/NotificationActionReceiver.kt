@@ -3,11 +3,13 @@ package com.daymark.app.notifications
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import com.daymark.app.DaymarkApplication
 import com.daymark.app.data.DaymarkRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -40,8 +42,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 }
                 NotificationManagerCompat.from(context).cancel(key.hashCode())
                 ReminderScheduler(context).rescheduleAll()
-            } catch (_: Exception) {
-                // Receiver work is best-effort; the database remains the source of truth.
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not apply notification action.", error)
             } finally {
                 pendingResult.finish()
             }
@@ -53,5 +57,6 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_SNOOZE = "com.daymark.app.action.SNOOZE"
         const val ACTION_DISMISS = "com.daymark.app.action.DISMISS"
         private const val SNOOZE_MILLIS = 10 * 60 * 1000L
+        private const val TAG = "NotificationAction"
     }
 }

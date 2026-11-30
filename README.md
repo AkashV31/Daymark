@@ -40,7 +40,11 @@ Whether you're managing complex course syllabi, tracking multi-step projects, sc
 * **Survives Process Termination:** Built on Android's native `AlarmManager.setExactAndAllowWhileIdle()` (`RTC_WAKEUP`). Reminders fire punctually even when the app is cleared from Recents or your device is in deep Doze sleep.
 * **Reboot & Timezone Resilience:** Listens for `BOOT_COMPLETED`, `TIME_SET`, and `TIMEZONE_CHANGED` system broadcasts to restore all alarms automatically.
 * **Actionable Alerts:** Complete or snooze (10m) tasks straight from the notification shade without launching the app.
-* **Custom Sounds:** Includes 6 gentle built-in notification chimes, plus support for importing your own audio tones.
+* **Custom Sounds:** Includes 9 built-in notification tones plus the Android default, with support for importing your own audio tones.
+
+### 🔌 Optional Local Agent Bridge
+* Connect compatible agents such as Hermes or OpenClaw through the token-authenticated MCP endpoint.
+* While enabled, the bridge provides task listing, creation, and completion over your local network. It does not sync data to a cloud service; disable it when you are done.
 
 ### 🎯 Goals & Milestone Tracking
 * Long-term ambition tracking divided into tangible, achievable milestones.
@@ -65,10 +69,11 @@ Whether you're managing complex course syllabi, tracking multi-step projects, sc
 * 8 curated color themes: **Daymark Light**, **Daymark Dark**, **Lavender**, **Ocean**, **Sage**, **Rose**, **Monochrome**, and **System Default**.
 * Customizable dashboard widgets on the Home screen that you can reorder to suit your workflow.
 
-### 🔒 100% Offline & Private
+### 🔒 Local-First & Private
 * **Zero telemetry, zero ads, zero remote analytics.**
 * All data is stored in a sandboxed local SQLite database.
 * **Backup & Restore:** Full one-tap JSON export and import for seamless migrations between devices.
+* The optional local agent bridge accepts connections only while enabled; Daymark has no cloud sync or external data service.
 
 ---
 
@@ -126,11 +131,13 @@ The output APK will be generated at:
 ```
 
 ### 4. Build Release APK (Optional)
-To sign your own release build, generate a keystore and pass credentials via environment variables:
+Release builds are never signed with the debug key. Create the ignored `daymark-release.jks` keystore and provide its credentials through environment variables:
 ```bash
-keytool -genkeypair -v -keystore release.jks -alias daymark -keyalg RSA -keysize 2048 -validity 10000
+keytool -genkeypair -v -storetype JKS -keystore daymark-release.jks -alias daymark -keyalg RSA -keysize 2048 -validity 10000
+# Set KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in your environment.
 ./gradlew assembleRelease
 ```
+Keep the keystore and credentials private; do not commit them.
 
 ---
 
@@ -144,8 +151,11 @@ Daymark requests minimal permissions strictly needed for its functionality:
 | `SCHEDULE_EXACT_ALARM` | Ensures reminders trigger at the exact minute requested |
 | `RECEIVE_BOOT_COMPLETED` | Restores scheduled reminders after device restart |
 | `VIBRATE` | Haptic alert feedback when notifications arrive |
+| `FOREGROUND_SERVICE` | Keeps the user-enabled local agent bridge running in the foreground |
+| `FOREGROUND_SERVICE_SPECIAL_USE` | Declares the local agent bridge's Android 14+ foreground-service type |
+| `INTERNET` | Allows the optional, user-enabled MCP bridge to accept local-network connections |
 
-*Daymark requires **NO internet permission** — your data never leaves your device.*
+*Daymark has no cloud sync, telemetry, or external data service. The optional agent bridge only exposes task tools on your local network while enabled.*
 
 ---
 
