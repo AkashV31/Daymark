@@ -2,10 +2,26 @@ package com.daymark.app.ui
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+@Composable
+fun rememberDaymarkNow(): LocalDateTime {
+    val now by produceState(initialValue = LocalDateTime.now()) {
+        while (true) {
+            value = LocalDateTime.now()
+            delay(30_000L)
+        }
+    }
+    return now
+}
 
 private fun dayFormat() = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
 private fun longDateFormat() = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.getDefault())

@@ -2,6 +2,7 @@ package com.daymark.app.notifications
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.Manifest
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.RingtoneManager
@@ -9,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.daymark.app.R
 
  data class BuiltInSound(val id: String, val label: String, val resourceId: Int?)
@@ -91,6 +93,11 @@ object NotificationChannels {
         ensureBaseChannel(context)
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return false
         val channelId = ensureChannel(context, soundId, importedUri, loud)
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_daymark)

@@ -320,7 +320,7 @@ data class TaskCompletionEntity(
 @Serializable
 @Entity(
     tableName = "goal_activities",
-    indices = [Index("goalId"), Index("activityEpochDay"), Index(value = ["goalId", "activityEpochDay"], unique = true)],
+    indices = [Index("goalId"), Index("taskId"), Index("activityEpochDay"), Index(value = ["goalId", "activityEpochDay"], unique = true)],
     foreignKeys = [
         ForeignKey(entity = GoalEntity::class, parentColumns = ["id"], childColumns = ["goalId"], onDelete = ForeignKey.CASCADE),
         ForeignKey(entity = TaskEntity::class, parentColumns = ["id"], childColumns = ["taskId"], onDelete = ForeignKey.SET_NULL)

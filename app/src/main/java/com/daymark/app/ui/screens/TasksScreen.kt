@@ -30,9 +30,10 @@ import com.daymark.app.ui.components.EmptyState
 import com.daymark.app.ui.components.ScreenHeader
 import com.daymark.app.ui.components.SoftCard
 import com.daymark.app.ui.components.TaskRow
+import com.daymark.app.ui.rememberDaymarkNow
 import java.time.LocalDate
 
-private enum class TaskFilter(val label: String) { TODAY("Today"), UPCOMING("Upcoming"), OVERDUE("Overdue"), ANYTIME("Anytime"), COMPLETED("Completed"), ALL("All") }
+private enum class TaskFilter(val label: String) { FOCUS("Focus"), TODAY("Today"), UPCOMING("Upcoming"), OVERDUE("Overdue"), ANYTIME("Anytime"), COMPLETED("Completed"), ALL("All") }
 
 @Composable
 fun TasksScreen(
@@ -44,14 +45,16 @@ fun TasksScreen(
     onCreateTask: () -> Unit,
     onDeleteTask: ((TaskEntity) -> Unit)? = null
 ) {
-    var selected by rememberSaveable { mutableStateOf(TaskFilter.TODAY.name) }
+    var selected by rememberSaveable { mutableStateOf(TaskFilter.FOCUS.name) }
     val filter = TaskFilter.entries.firstOrNull { it.name == selected } ?: TaskFilter.TODAY
-    val today = LocalDate.now().toEpochDay()
+    val today = rememberDaymarkNow().toLocalDate().toEpochDay()
 
     val (open, completed, filtered) = remember(tasks, filter, today) {
         val o = tasks.filter { !it.archived && it.status != "COMPLETED" && it.status != "SKIPPED" }
         val c = tasks.filter { !it.archived && it.status == "COMPLETED" }.sortedByDescending { it.completedAtMillis }
         val f = when (filter) {
+            TaskFilter.FOCUS -> o.filter { it.dueEpochDay != null && it.dueEpochDay <= today }
+                .sortedWith(compareBy<TaskEntity> { it.dueEpochDay }.thenByDescending { it.priorityRank() }.thenBy { it.dueMinuteOfDay ?: Int.MAX_VALUE })
             TaskFilter.TODAY -> o.filter { it.dueEpochDay == today }.sortedWith(taskSort())
             TaskFilter.UPCOMING -> o.filter { it.dueEpochDay != null && it.dueEpochDay > today }.sortedWith(taskSort())
             TaskFilter.OVERDUE -> o.filter { it.dueEpochDay != null && it.dueEpochDay < today }.sortedWith(taskSort())
@@ -85,6 +88,7 @@ fun TasksScreen(
                 item {
                     EmptyState(
                         title = when (filter) {
+                            TaskFilter.FOCUS -> "Nothing needs your attention."
                             TaskFilter.TODAY -> "Your day is clear."
                             TaskFilter.UPCOMING -> "Nothing scheduled ahead."
                             TaskFilter.OVERDUE -> "No overdue tasks."
@@ -93,6 +97,7 @@ fun TasksScreen(
                             TaskFilter.ALL -> "Your task list is ready."
                         },
                         message = when (filter) {
+                            TaskFilter.FOCUS -> "You’re clear for now. Today’s tasks and overdue items will collect here."
                             TaskFilter.TODAY -> "Give something important a place in today."
                             TaskFilter.UPCOMING -> "Tasks with a future date will appear here."
                             TaskFilter.OVERDUE -> "Anything unfinished stays visible here without judgment."
@@ -109,6 +114,7 @@ fun TasksScreen(
                 item(key = "header_summary") {
                     Text(
                         when (filter) {
+                            TaskFilter.FOCUS -> "FOCUS · ${filtered.size} ${if (filtered.size == 1) "TASK" else "TASKS"}"
                             TaskFilter.TODAY -> "TODAY · ${filtered.size} ${if (filtered.size == 1) "TASK" else "TASKS"}"
                             TaskFilter.UPCOMING -> "UPCOMING · ${filtered.size}"
                             TaskFilter.OVERDUE -> "OVERDUE · ${filtered.size}"

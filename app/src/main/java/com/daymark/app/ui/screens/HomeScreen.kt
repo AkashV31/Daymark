@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,8 +65,8 @@ import com.daymark.app.ui.components.TaskRow
 import com.daymark.app.ui.components.TinyPill
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
+import com.daymark.app.ui.rememberDaymarkNow
 
 private data class NextItem(val title: String, val time: Int?, val type: String, val detail: String)
 private data class TaskMetrics(
@@ -94,14 +95,16 @@ fun HomeScreen(
     onOpenGoals: () -> Unit,
     onOpenCourses: () -> Unit,
     onOpenNotes: () -> Unit,
+    onOpenFocus: () -> Unit,
     onToggleTask: (TaskEntity) -> Unit,
     onOpenTask: (TaskEntity) -> Unit,
     onOpenEvent: (EventEntity) -> Unit,
     onOpenDeadline: (DeadlineEntity) -> Unit,
     onCreateTask: () -> Unit
 ) {
-    val today = remember { LocalDate.now() }
-    val todayEpoch = remember(today) { today.toEpochDay() }
+    val currentDateTime = rememberDaymarkNow()
+    val today = currentDateTime.toLocalDate()
+    val todayEpoch = today.toEpochDay()
     val metrics = remember(tasks, today, todayEpoch) {
         val open = tasks.filter { !it.archived && it.status != "COMPLETED" && it.status != "SKIPPED" }
         val tOpen = open.filter { it.dueEpochDay == todayEpoch }
@@ -121,6 +124,15 @@ fun HomeScreen(
     val totalToday = metrics.totalToday
     val progress = metrics.progress
     val overdueTasks = metrics.overdueTasks
+    val overdueItems = remember(openTasks, todayEpoch) {
+        openTasks.filter { it.dueEpochDay != null && it.dueEpochDay < todayEpoch }
+            .sortedWith(
+                compareByDescending<TaskEntity> {
+                    when (it.priority) { "CRITICAL" -> 4; "HIGH" -> 3; "NORMAL" -> 2; else -> 1 }
+                }.thenBy { it.dueEpochDay }
+            )
+            .take(3)
+    }
 
     val todaysEvents = remember(events, todayEpoch) {
         events.filter { !it.archived && it.startEpochDay == todayEpoch }
@@ -130,10 +142,7 @@ fun HomeScreen(
             .sortedWith(compareBy<DeadlineEntity> { it.dueEpochDay < todayEpoch }.thenBy { it.dueEpochDay }.thenBy { it.dueMinuteOfDay ?: 1439 })
             .take(3)
     }
-    val currentMinute = remember {
-        val now = LocalTime.now()
-        now.hour * 60 + now.minute
-    }
+    val currentMinute = currentDateTime.hour * 60 + currentDateTime.minute
     val nextItem = remember(todayOpen, todaysEvents, currentMinute, todayEpoch) {
         buildList {
             todayOpen.forEach { task ->
@@ -188,6 +197,49 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text("A calm place to keep the day in view.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        if (overdueItems.isNotEmpty()) {
+            item("home-overdue") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeading("Needs attention", "$overdueTasks overdue", onOpenTasks)
+                    SoftCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                            overdueItems.forEachIndexed { index, task ->
+                                TaskRow(
+                                    task = task,
+                                    use24HourClock = preferences.use24HourClock,
+                                    onToggle = { onToggleTask(task) },
+                                    onOpen = { onOpenTask(task) },
+                                    compact = true
+                                )
+                                if (index != overdueItems.lastIndex) {
+                                    androidx.compose.material3.HorizontalDivider(
+                                        modifier = Modifier.padding(start = 54.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .7f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item("home-focus") {
+            SoftCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.primaryContainer, onClick = onOpenFocus) {
+                Row(Modifier.padding(horizontal = 17.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.size(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Make space to focus", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("Pomodoro timer · ambient music", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .75f))
+                    }
+                    Icon(Icons.Rounded.ArrowForward, contentDescription = "Start focus session", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
             }
         }
 

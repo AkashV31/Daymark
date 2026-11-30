@@ -7,5 +7,6 @@ enum class MoreDestination {
     COURSES,
     DEADLINES,
     INSIGHTS,
+    FOCUS,
     SETTINGS
 }

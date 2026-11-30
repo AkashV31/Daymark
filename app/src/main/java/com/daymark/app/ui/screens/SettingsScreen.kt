@@ -44,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,11 +55,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import com.daymark.app.data.DashboardConfigurationEntity
 import com.daymark.app.data.DashboardWidgets
 import com.daymark.app.data.NotificationSoundEntity
 import com.daymark.app.data.UserPreferencesEntity
 import com.daymark.app.notifications.NotificationSoundCatalog
+import com.daymark.app.notifications.McpBridgeService
 import com.daymark.app.ui.components.PrimaryAction
 import com.daymark.app.ui.components.ScreenHeader
 import com.daymark.app.ui.components.SectionHeading
@@ -369,6 +376,8 @@ private fun SettingsContent(
             }
         }
 
+        AgentBridgeSettings()
+
         SectionHeading("Home dashboard")
         SoftCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 15.dp, vertical = 7.dp)) {
@@ -420,6 +429,50 @@ private fun SettingsContent(
             }
         }
         Text("DAYMARK · Offline by design · Version 1.0", modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun AgentBridgeSettings() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(McpBridgeService.isEnabled(context)) }
+    val address = McpBridgeService.localAddress()
+    val token = remember { McpBridgeService.token(context) }
+    SectionHeading("Agent integrations")
+    SoftCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Local MCP bridge", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (enabled) "Hermes and OpenClaw can access tasks on this Wi-Fi network." else "Connect Hermes or OpenClaw using MCP when you need it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = enabled, onCheckedChange = { turnOn ->
+                    val intent = Intent(context, McpBridgeService::class.java).apply {
+                        action = if (turnOn) null else McpBridgeService.ACTION_STOP
+                    }
+                    runCatching {
+                        if (turnOn) ContextCompat.startForegroundService(context, intent) else context.startService(intent)
+                        enabled = turnOn
+                    }
+                })
+            }
+            Text("Only devices on your local network with this token can connect. Use a trusted Wi-Fi network and turn the bridge off when finished.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (enabled) {
+                Text("Endpoint: http://${address ?: "<phone-ip>"}:${McpBridgeService.PORT}/mcp", style = MaterialTheme.typography.bodySmall)
+                Text("Bearer token: $token", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("Available tools: list tasks, create task, complete task.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val endpoint = "http://${address ?: "<phone-ip>"}:${McpBridgeService.PORT}/mcp"
+                    val config = """{"mcpServers":{"daymark":{"url":"$endpoint","headers":{"Authorization":"Bearer $token"}}}}"""
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Daymark MCP config", config))
+                }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Copy agent connection config") }
+            }
+        }
     }
 }
 

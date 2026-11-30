@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import com.daymark.app.ui.formatDay
 import com.daymark.app.ui.formatLongDate
 import com.daymark.app.ui.formatMonth
 import com.daymark.app.ui.formatTime
+import com.daymark.app.ui.rememberDaymarkNow
 import com.daymark.app.ui.components.EmptyState
 import com.daymark.app.ui.components.ScreenHeader
 import com.daymark.app.ui.components.SoftCard
@@ -93,8 +95,14 @@ fun ScheduleScreen(
     var viewName by rememberSaveable { mutableStateOf(ScheduleView.DAY.name) }
     val view = ScheduleView.entries.firstOrNull { it.name == viewName } ?: ScheduleView.DAY
     var selectedEpochDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    var lastTodayEpochDay by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val selectedDate = LocalDate.ofEpochDay(selectedEpochDay)
-    val today = LocalDate.now()
+    val today = rememberDaymarkNow().toLocalDate()
+    val todayEpochDay = today.toEpochDay()
+    LaunchedEffect(todayEpochDay) {
+        if (selectedEpochDay == lastTodayEpochDay) selectedEpochDay = todayEpochDay
+        lastTodayEpochDay = todayEpochDay
+    }
     val start = when (view) {
         ScheduleView.DAY -> selectedDate
         ScheduleView.THREE_DAYS -> selectedDate
@@ -126,14 +134,16 @@ fun ScheduleScreen(
             if (rule != null) {
                 var cursor = LocalDate.ofEpochDay(dueDay)
                 var idx = task.occurrenceIndex
-                repeat(MAX_EXPANSION) {
-                    val next = RecurrenceEngine.nextOccurrence(cursor, rule, currentOccurrenceIndex = idx) ?: return@repeat
-                    if (next.toEpochDay() >= endDay) return@repeat
+                var expansions = 0
+                while (expansions < MAX_EXPANSION) {
+                    val next = RecurrenceEngine.nextOccurrence(cursor, rule, currentOccurrenceIndex = idx) ?: break
+                    if (next.toEpochDay() >= endDay) break
                     if (next.toEpochDay() >= startDay && next.toEpochDay() != dueDay) {
                         list.add(ScheduleRow(task.id, task.title, task.category.ifBlank { "Task" }, next.toEpochDay(), task.dueMinuteOfDay, "TASK", false))
                     }
                     cursor = next
                     idx++
+                    expansions++
                 }
             }
         }

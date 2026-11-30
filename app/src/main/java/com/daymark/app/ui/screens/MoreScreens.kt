@@ -18,14 +18,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -79,26 +80,85 @@ fun MoreHubScreen(onOpen: (MoreDestination) -> Unit) {
                 Text("Keep your plans, learning and settings in one quiet place.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        item { SectionHeading("Plan") }
-        item { MoreDestinationCard("Goals", "Outcomes you’re moving toward", Icons.Rounded.Flag, MaterialTheme.colorScheme.primary) { onOpen(MoreDestination.GOALS) } }
-        item { MoreDestinationCard("Projects", "Multi-step plans and milestones", Icons.Rounded.WorkOutline, MaterialTheme.colorScheme.secondary) { onOpen(MoreDestination.PROJECTS) } }
-        item { SectionHeading("Learn") }
-        item { MoreDestinationCard("Learning", "Courses and skill-building", Icons.Rounded.MenuBook, MaterialTheme.colorScheme.tertiary) { onOpen(MoreDestination.COURSES) } }
-        item { MoreDestinationCard("Deadlines", "Important dates that stay visible", Icons.Rounded.CalendarMonth, MaterialTheme.colorScheme.error) { onOpen(MoreDestination.DEADLINES) } }
-        item { SectionHeading("Review") }
-        item { MoreDestinationCard("Insights", "A neutral review of your execution", Icons.Rounded.Insights, MaterialTheme.colorScheme.primary) { onOpen(MoreDestination.INSIGHTS) } }
+        item { SectionHeading("Plan & focus") }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MoreDestinationTile(
+                    "Focus timer", "Pomodoro sessions and ambient audio", Icons.Rounded.Timer,
+                    MaterialTheme.colorScheme.primary, Modifier.weight(1f)
+                ) { onOpen(MoreDestination.FOCUS) }
+                MoreDestinationTile(
+                    "Goals", "Outcomes you’re moving toward", Icons.Rounded.Flag,
+                    MaterialTheme.colorScheme.primary, Modifier.weight(1f)
+                ) { onOpen(MoreDestination.GOALS) }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MoreDestinationTile(
+                    "Projects", "Plans with more than one step", Icons.Rounded.WorkOutline,
+                    MaterialTheme.colorScheme.secondary, Modifier.weight(1f)
+                ) { onOpen(MoreDestination.PROJECTS) }
+                MoreDestinationTile(
+                    "Deadlines", "Important dates to keep in view", Icons.Rounded.CalendarMonth,
+                    MaterialTheme.colorScheme.error, Modifier.weight(1f)
+                ) { onOpen(MoreDestination.DEADLINES) }
+            }
+        }
+        item { SectionHeading("Learn & reflect") }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MoreDestinationTile(
+                    "Learning", "Courses and skill-building", Icons.AutoMirrored.Rounded.MenuBook,
+                    MaterialTheme.colorScheme.tertiary, Modifier.weight(1f)
+                ) { onOpen(MoreDestination.COURSES) }
+                MoreDestinationTile(
+                    "Insights", "Patterns in your progress", Icons.Rounded.Insights,
+                    MaterialTheme.colorScheme.primary, Modifier.weight(1f)
+                ) { onOpen(MoreDestination.INSIGHTS) }
+            }
+        }
         item { SectionHeading("App") }
-        item { MoreDestinationCard("Settings & backup", "Appearance, reminders and local data", Icons.Rounded.Settings, MaterialTheme.colorScheme.outline) { onOpen(MoreDestination.SETTINGS) } }
+        item { MoreDestinationCard("Settings & backup", "Appearance, reminders, backups and integrations", Icons.Rounded.Settings, MaterialTheme.colorScheme.outline) { onOpen(MoreDestination.SETTINGS) } }
         item {
             SoftCard(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant) {
                 Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.size(11.dp))
                     Column {
-                        Text("Private by design", style = MaterialTheme.typography.titleSmall)
-                        Text("Your information stays on this device. No account or internet connection needed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Private by default", style = MaterialTheme.typography.titleSmall)
+                        Text("Your planner data stays on this device. The optional agent bridge shares task access with devices on your Wi-Fi while enabled.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreDestinationTile(
+    title: String,
+    detail: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    SoftCard(modifier = modifier, shape = RoundedCornerShape(20.dp), onClick = onClick) {
+        Column(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(tint.copy(alpha = .13f)), contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = tint)
+                }
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -116,7 +176,7 @@ private fun MoreDestinationCard(title: String, detail: String, icon: androidx.co
                 Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.Rounded.ArrowForward, contentDescription = "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
         }
     }
 }
@@ -238,7 +298,7 @@ fun CoursesScreen(
                         Column(Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                                    Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                                 }
                                 Spacer(Modifier.size(12.dp))
                                 Column(Modifier.weight(1f)) {

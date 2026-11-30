@@ -59,14 +59,20 @@ object QuickCaptureParser {
             val hourStr = timeMatch.groupValues[1].ifEmpty { timeMatch.groupValues[4] }
             val minStr = timeMatch.groupValues[2].ifEmpty { timeMatch.groupValues[5] }
             val ampm = timeMatch.groupValues[3].lowercase(Locale.ROOT)
-            var hour = hourStr.toIntOrNull() ?: 9
-            val min = minStr.toIntOrNull() ?: 0
+            val parsedHour = hourStr.toIntOrNull()
+            val parsedMinute = if (minStr.isEmpty()) 0 else minStr.toIntOrNull()
+            val validHourRange = if (ampm.isEmpty()) 0..23 else 1..12
 
-            if (ampm == "pm" && hour < 12) hour += 12
-            else if (ampm == "am" && hour == 12) hour = 0
+            if (parsedHour != null && parsedMinute != null &&
+                parsedHour in validHourRange && parsedMinute in 0..59
+            ) {
+                var hour = parsedHour
+                if (ampm == "pm" && hour < 12) hour += 12
+                else if (ampm == "am" && hour == 12) hour = 0
 
-            dueMinuteOfDay = (hour.coerceIn(0, 23) * 60) + min.coerceIn(0, 59)
-            text = text.removeRange(timeMatch.range).trim()
+                dueMinuteOfDay = (hour * 60) + parsedMinute
+                text = text.removeRange(timeMatch.range).trim()
+            }
         } else {
             val namedTimeMatch = namedTimePattern.find(text)
             if (namedTimeMatch != null) {
@@ -127,17 +133,12 @@ object QuickCaptureParser {
                     val month = parseMonth(monthStr)
                     val dayNum = dayStr.toIntOrNull()
                     if (month != null && dayNum != null) {
-                        var candidateYear = today.year
-                        val maxDays = month.length(java.time.Year.isLeap(candidateYear.toLong()))
-                        val safeDay = dayNum.coerceIn(1, maxDays)
-                        var candidateDate = LocalDate.of(candidateYear, month, safeDay)
-                        if (candidateDate.isBefore(today)) {
-                            candidateYear++
-                            candidateDate = LocalDate.of(candidateYear, month, safeDay.coerceAtMost(month.length(java.time.Year.isLeap(candidateYear.toLong()))))
+                        val candidateDate = nextMonthDay(month, dayNum, today)
+                        if (candidateDate != null) {
+                            dueEpochDay = candidateDate.toEpochDay()
+                            text = text.removeRange(monthDayMatch.range).trim()
                         }
-                        dueEpochDay = candidateDate.toEpochDay()
                     }
-                    text = text.removeRange(monthDayMatch.range).trim()
                 }
             }
         }
@@ -175,5 +176,19 @@ object QuickCaptureParser {
         name.startsWith("nov") -> Month.NOVEMBER
         name.startsWith("dec") -> Month.DECEMBER
         else -> null
+    }
+
+    private fun nextMonthDay(month: Month, day: Int, today: LocalDate): LocalDate? {
+        if (day !in 1..month.maxLength()) return null
+
+        var year = today.year
+        while (true) {
+            if (day <= month.length(java.time.Year.isLeap(year.toLong()))) {
+                val candidate = LocalDate.of(year, month, day)
+                if (!candidate.isBefore(today)) return candidate
+            }
+            if (year == LocalDate.MAX.year) return null
+            year++
+        }
     }
 }

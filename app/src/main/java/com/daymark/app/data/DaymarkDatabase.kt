@@ -25,6 +25,9 @@ interface TaskDao {
     @Query("SELECT * FROM tasks ORDER BY createdAtMillis")
     suspend fun getAll(): List<TaskEntity>
 
+    @Query("SELECT * FROM tasks WHERE archived = 0 AND status NOT IN ('COMPLETED', 'SKIPPED') ORDER BY dueEpochDay IS NULL, dueEpochDay, dueMinuteOfDay LIMIT :limit")
+    suspend fun getOpenForAgent(limit: Int): List<TaskEntity>
+
     @Query("SELECT * FROM tasks WHERE id = :id LIMIT 1")
     suspend fun get(id: String): TaskEntity?
 
@@ -465,7 +468,7 @@ interface BackupMetadataDao {
         NotificationSoundEntity::class, NotificationChannelConfigurationEntity::class,
         BackupMetadataEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class DaymarkDatabase : RoomDatabase() {
@@ -500,12 +503,18 @@ abstract class DaymarkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_goal_activities_taskId ON goal_activities(taskId)")
+            }
+        }
+
         fun getInstance(context: Context): DaymarkDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 DaymarkDatabase::class.java,
                 "daymark-local.db"
-            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
     }
 }

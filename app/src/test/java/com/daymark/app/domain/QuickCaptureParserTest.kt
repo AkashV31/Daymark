@@ -46,4 +46,20 @@ class QuickCaptureParserTest {
         assertEquals(LocalDate.of(2026, 10, 15).toEpochDay(), parsed.dueEpochDay)
         assertEquals(23 * 60 + 59, parsed.dueMinuteOfDay)
     }
+
+    @Test
+    fun keepsInvalidDateAndTimeInTheTitle() {
+        val input = "Call vendor on 31 Feb at 13:99 pm"
+        val parsed = QuickCaptureParser.parse(input, baseDate)
+        assertEquals(input, parsed.title)
+        assertEquals(null, parsed.dueEpochDay)
+        assertEquals(null, parsed.dueMinuteOfDay)
+    }
+
+    @Test
+    fun findsTheNextValidLeapDay() {
+        val parsed = QuickCaptureParser.parse("Review Feb 29", LocalDate.of(2026, 3, 1))
+        assertEquals("Review", parsed.title)
+        assertEquals(LocalDate.of(2028, 2, 29).toEpochDay(), parsed.dueEpochDay)
+    }
 }

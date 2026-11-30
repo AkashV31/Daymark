@@ -73,6 +73,7 @@ import com.daymark.app.ui.screens.CoursesScreen
 import com.daymark.app.ui.screens.DeadlinesScreen
 import com.daymark.app.ui.screens.GoalsScreen
 import com.daymark.app.ui.screens.HomeScreen
+import com.daymark.app.ui.screens.FocusScreen
 import com.daymark.app.ui.screens.InsightsScreen
 import com.daymark.app.ui.screens.MoreHubScreen
 import com.daymark.app.ui.screens.NotesScreen
@@ -120,6 +121,8 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
     val target by notificationTarget.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val focusMusicPrefs = remember(context) { context.getSharedPreferences("daymark_focus_music", android.content.Context.MODE_PRIVATE) }
+    var focusMusicUriText by remember { mutableStateOf(focusMusicPrefs.getString("uri", null)) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTabName by rememberSaveable { mutableStateOf(MainTab.HOME.name) }
@@ -255,6 +258,13 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
     val audioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) viewModel.importSound(uri)
     }
+    val focusMusicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            focusMusicPrefs.edit().putString("uri", uri.toString()).apply()
+            focusMusicUriText = uri.toString()
+        }
+    }
 
     DaymarkTheme(preferences.themeKey, preferences.accentKey) {
         Scaffold(
@@ -323,6 +333,7 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                         onOpenGoals = { selectedTabName = MainTab.MORE.name; moreBackStack = listOf(MoreDestination.HUB.name, MoreDestination.GOALS.name) },
                         onOpenCourses = { selectedTabName = MainTab.MORE.name; moreBackStack = listOf(MoreDestination.HUB.name, MoreDestination.COURSES.name) },
                         onOpenNotes = { selectedTabName = MainTab.NOTES.name },
+                        onOpenFocus = { selectedTabName = MainTab.MORE.name; moreBackStack = listOf(MoreDestination.HUB.name, MoreDestination.FOCUS.name) },
                         onToggleTask = { task -> if (task.status == "COMPLETED") viewModel.uncompleteTask(task.id) else viewModel.completeTask(task.id) },
                         onOpenTask = { editingTask = it; editorKind = CreateKind.TASK },
                         onOpenEvent = { editingEvent = it; editorKind = CreateKind.EVENT },
@@ -384,6 +395,14 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                             onDelete = { viewModel.deleteDeadline(it.id) }
                         )
                         MoreDestination.INSIGHTS -> InsightsScreen(tasks, completions, goals, goalActivities) { popMore() }
+                        MoreDestination.FOCUS -> FocusScreen(
+                            tasks = tasks,
+                            musicUri = focusMusicUriText?.let(Uri::parse),
+                            onBack = { popMore() },
+                            onCompleteTask = { viewModel.completeTask(it) },
+                            onChooseMusic = { focusMusicLauncher.launch(arrayOf("audio/*")) },
+                            onUseAmbientMusic = { focusMusicPrefs.edit().remove("uri").apply(); focusMusicUriText = null }
+                        )
                         MoreDestination.SETTINGS -> SettingsScreen(
                             preferences = preferences,
                             dashboard = dashboard,
