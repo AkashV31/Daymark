@@ -16,12 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -100,7 +102,8 @@ fun HomeScreen(
     onOpenTask: (TaskEntity) -> Unit,
     onOpenEvent: (EventEntity) -> Unit,
     onOpenDeadline: (DeadlineEntity) -> Unit,
-    onCreateTask: () -> Unit
+    onCreateTask: () -> Unit,
+    onQuickCapture: () -> Unit
 ) {
     val currentDateTime = rememberDaymarkNow()
     val today = currentDateTime.toLocalDate()
@@ -227,19 +230,29 @@ fun HomeScreen(
             }
         }
 
-        item("home-focus") {
-            SoftCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.primaryContainer, onClick = onOpenFocus) {
-                Row(Modifier.padding(horizontal = 17.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    }
-                    Spacer(Modifier.size(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Make space to focus", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("Pomodoro timer · ambient music", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .75f))
-                    }
-                    Icon(Icons.Rounded.ArrowForward, contentDescription = "Start focus session", tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
+        item("home-quick-actions") {
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                HomeActionTile(
+                    label = "Quick capture",
+                    icon = Icons.Rounded.Bolt,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                    onClick = onQuickCapture
+                )
+                HomeActionTile(
+                    label = "Schedule",
+                    icon = Icons.Rounded.CalendarMonth,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenSchedule
+                )
+                HomeActionTile(
+                    label = "Focus",
+                    icon = Icons.Rounded.Timer,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenFocus
+                )
             }
         }
 
@@ -372,10 +385,46 @@ fun HomeScreen(
                             Text("Quick capture", style = MaterialTheme.typography.titleMedium)
                             Text("Save a thought before it slips away.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeActionTile(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    SoftCard(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        onClick = onClick
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 11.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = .11f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -483,7 +532,7 @@ private fun CourseMiniCard(course: CourseEntity, onClick: () -> Unit) {
     SoftCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {

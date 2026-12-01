@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Daymark"
 include(":app")
+include(":floating-ai-companion")

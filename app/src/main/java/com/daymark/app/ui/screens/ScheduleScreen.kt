@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,7 +48,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.remember
 import com.daymark.app.data.DeadlineEntity
 import com.daymark.app.data.EventEntity
 import com.daymark.app.data.RecurrenceRuleEntity
@@ -63,6 +63,8 @@ import com.daymark.app.ui.components.EmptyState
 import com.daymark.app.ui.components.ScreenHeader
 import com.daymark.app.ui.components.SoftCard
 import com.daymark.app.ui.components.TinyPill
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
@@ -79,6 +81,78 @@ private data class ScheduleRow(
     val complete: Boolean,
     val key: String = "$type-$id-$day"
 )
+private data class ScheduleProjection(val rows: List<ScheduleRow>, val eventDays: Set<Long>)
+
+private fun projectSchedule(
+    tasks: List<TaskEntity>,
+    events: List<EventEntity>,
+    deadlines: List<DeadlineEntity>,
+    recurrenceRules: List<RecurrenceRuleEntity>,
+    startDay: Long,
+    endDay: Long
+): ScheduleProjection {
+    val rulesById = recurrenceRules.associateBy { it.id }
+    val rows = mutableListOf<ScheduleRow>()
+
+    tasks.forEach { task ->
+        val dueDay = task.dueEpochDay ?: return@forEach
+        if (task.archived || task.status == "SKIPPED") return@forEach
+        if (dueDay in startDay until endDay) {
+            rows.add(
+                ScheduleRow(
+                    task.id, task.title, task.category.ifBlank { "Task" },
+                    dueDay, task.dueMinuteOfDay, "TASK", task.status == "COMPLETED"
+                )
+            )
+        }
+
+        val rule = task.recurrenceRuleId?.let(rulesById::get) ?: return@forEach
+        var cursor = LocalDate.ofEpochDay(dueDay)
+        var index = task.occurrenceIndex
+        var expansions = 0
+        while (expansions < MAX_EXPANSION) {
+            val next = RecurrenceEngine.nextOccurrence(cursor, rule, currentOccurrenceIndex = index) ?: break
+            val occurrenceDay = next.toEpochDay()
+            if (occurrenceDay >= endDay) break
+            if (occurrenceDay >= startDay && occurrenceDay != dueDay) {
+                rows.add(
+                    ScheduleRow(
+                        task.id, task.title, task.category.ifBlank { "Task" },
+                        occurrenceDay, task.dueMinuteOfDay, "TASK", false
+                    )
+                )
+            }
+            cursor = next
+            index++
+            expansions++
+        }
+    }
+
+    events.forEach { event ->
+        if (!event.archived && event.startEpochDay in startDay until endDay) {
+            rows.add(
+                ScheduleRow(
+                    event.id, event.title, event.category.ifBlank { "Event" },
+                    event.startEpochDay, if (event.isAllDay) null else event.startMinuteOfDay,
+                    "EVENT", false
+                )
+            )
+        }
+    }
+    deadlines.forEach { deadline ->
+        if (!deadline.archived && deadline.status != "COMPLETED" && deadline.dueEpochDay in startDay until endDay) {
+            rows.add(
+                ScheduleRow(
+                    deadline.id, deadline.title, deadline.category.ifBlank { "Deadline" },
+                    deadline.dueEpochDay, deadline.dueMinuteOfDay, "DEADLINE", false
+                )
+            )
+        }
+    }
+
+    rows.sortWith(compareBy<ScheduleRow> { it.day }.thenBy { it.minute == null }.thenBy { it.minute ?: Int.MAX_VALUE })
+    return ScheduleProjection(rows, rows.mapTo(mutableSetOf()) { it.day })
+}
 
 @Composable
 fun ScheduleScreen(
@@ -118,57 +192,15 @@ fun ScheduleScreen(
         ScheduleView.AGENDA -> today.plusDays(30)
     }
 
-    val rulesMap = remember(recurrenceRules) { recurrenceRules.associateBy { it.id } }
-
-    val visibleTasks = remember(tasks, rulesMap, start, end) {
-        val list = mutableListOf<ScheduleRow>()
-        val startDay = start.toEpochDay()
-        val endDay = end.toEpochDay()
-
-        tasks.filter { !it.archived && it.status != "SKIPPED" && it.dueEpochDay != null }.forEach { task ->
-            val dueDay = task.dueEpochDay!!
-            if (dueDay in startDay until endDay) {
-                list.add(ScheduleRow(task.id, task.title, task.category.ifBlank { "Task" }, dueDay, task.dueMinuteOfDay, "TASK", task.status == "COMPLETED"))
-            }
-            val rule = task.recurrenceRuleId?.let { rulesMap[it] }
-            if (rule != null) {
-                var cursor = LocalDate.ofEpochDay(dueDay)
-                var idx = task.occurrenceIndex
-                var expansions = 0
-                while (expansions < MAX_EXPANSION) {
-                    val next = RecurrenceEngine.nextOccurrence(cursor, rule, currentOccurrenceIndex = idx) ?: break
-                    if (next.toEpochDay() >= endDay) break
-                    if (next.toEpochDay() >= startDay && next.toEpochDay() != dueDay) {
-                        list.add(ScheduleRow(task.id, task.title, task.category.ifBlank { "Task" }, next.toEpochDay(), task.dueMinuteOfDay, "TASK", false))
-                    }
-                    cursor = next
-                    idx++
-                    expansions++
-                }
-            }
-        }
-        list
-    }
-
     val startDay = start.toEpochDay()
     val endDay = end.toEpochDay()
-    val visibleEvents = remember(events, startDay, endDay) {
-        events.filter {
-            !it.archived && it.startEpochDay >= startDay && it.startEpochDay < endDay
+    var projection by remember { mutableStateOf(ScheduleProjection(emptyList(), emptySet())) }
+    LaunchedEffect(tasks, events, deadlines, recurrenceRules, startDay, endDay) {
+        projection = withContext(Dispatchers.Default) {
+            projectSchedule(tasks, events, deadlines, recurrenceRules, startDay, endDay)
         }
     }
-    val visibleDeadlines = remember(deadlines, startDay, endDay) {
-        deadlines.filter {
-            !it.archived && it.status != "COMPLETED" && it.dueEpochDay >= startDay && it.dueEpochDay < endDay
-        }
-    }
-    val rows = remember(visibleTasks, visibleEvents, visibleDeadlines) {
-        buildList {
-            addAll(visibleTasks)
-            visibleEvents.forEach { add(ScheduleRow(it.id, it.title, it.category.ifBlank { "Event" }, it.startEpochDay, if (it.isAllDay) null else it.startMinuteOfDay, "EVENT", false)) }
-            visibleDeadlines.forEach { add(ScheduleRow(it.id, it.title, it.category.ifBlank { "Deadline" }, it.dueEpochDay, it.dueMinuteOfDay, "DEADLINE", false)) }
-        }.sortedWith(compareBy<ScheduleRow> { it.day }.thenBy { it.minute == null }.thenBy { it.minute ?: Int.MAX_VALUE })
-    }
+    val rows = projection.rows
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Schedule", if (view == ScheduleView.AGENDA) "The next 30 days" else formatLongDate(selectedEpochDay), onSearch = onSearch)
         Row(
@@ -186,7 +218,7 @@ fun ScheduleScreen(
                 onSelect = { selectedEpochDay = it.toEpochDay() },
                 onPrevious = { selectedEpochDay = selectedDate.withDayOfMonth(1).minusMonths(1).toEpochDay() },
                 onNext = { selectedEpochDay = selectedDate.withDayOfMonth(1).plusMonths(1).toEpochDay() },
-                eventDays = visibleEvents.map { it.startEpochDay }.toSet() + visibleTasks.map { it.day }.toSet() + visibleDeadlines.map { it.dueEpochDay }.toSet()
+                eventDays = projection.eventDays
             )
         } else if (view != ScheduleView.AGENDA) {
             val stripStart = when (view) {

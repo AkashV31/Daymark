@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -58,6 +59,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daymark.app.data.DashboardWidgets
+import com.daymark.app.data.AiIntegrationConfigStore
 import com.daymark.app.data.DeadlineEntity
 import com.daymark.app.data.EventEntity
 import com.daymark.app.data.GoalEntity
@@ -82,6 +84,7 @@ import com.daymark.app.ui.screens.ScheduleScreen
 import com.daymark.app.ui.screens.SettingsScreen
 import com.daymark.app.ui.screens.TasksScreen
 import com.daymark.app.ui.sheets.AddActionSheet
+import com.daymark.app.ui.sheets.AiCommandSheet
 import com.daymark.app.ui.sheets.CreateKind
 import com.daymark.app.ui.sheets.CourseEditorSheet
 import com.daymark.app.ui.sheets.DeadlineEditorSheet
@@ -122,6 +125,7 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
     val target by notificationTarget.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val aiIntegrationConfig by AiIntegrationConfigStore.observe(context).collectAsState()
     val focusMusicPrefs = remember(context) { context.getSharedPreferences("daymark_focus_music", android.content.Context.MODE_PRIVATE) }
     var focusMusicUriText by remember { mutableStateOf(focusMusicPrefs.getString("uri", null)) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -130,6 +134,8 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
     var moreBackStack by rememberSaveable { mutableStateOf(listOf(MoreDestination.HUB.name)) }
     val moreDestinationName = moreBackStack.lastOrNull() ?: MoreDestination.HUB.name
     val moreDestination = MoreDestination.entries.firstOrNull { it.name == moreDestinationName } ?: MoreDestination.HUB
+    val localLlmEnabled = aiIntegrationConfig.localLlmEnabled
+    var aiSheetOpen by remember { mutableStateOf(false) }
 
     fun pushMore(dest: MoreDestination) {
         moreBackStack = moreBackStack + dest.name
@@ -176,13 +182,14 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
         editingCourse = null
     }
 
-    val canHandleBack = addSheetOpen || searchSheetOpen || editorKind != null ||
+    val canHandleBack = aiSheetOpen || addSheetOpen || searchSheetOpen || editorKind != null ||
         deleteConfirmation != null || recurringDeleteTarget != null ||
         (selectedTab == MainTab.MORE && moreBackStack.size > 1) ||
         selectedTab != MainTab.HOME
 
     BackHandler(enabled = canHandleBack) {
         when {
+            aiSheetOpen -> aiSheetOpen = false
             addSheetOpen -> addSheetOpen = false
             searchSheetOpen -> searchSheetOpen = false
             editorKind != null -> closeEditor()
@@ -289,14 +296,29 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = { addSheetOpen = true },
-                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("Add") },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(17.dp)
-                )
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (localLlmEnabled) {
+                        ExtendedFloatingActionButton(
+                            onClick = { aiSheetOpen = true },
+                            icon = {},
+                            text = { Text("Ask AI") },
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(17.dp)
+                        )
+                    }
+                    ExtendedFloatingActionButton(
+                        onClick = { addSheetOpen = true },
+                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                        text = { Text("Add") },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(17.dp)
+                    )
+                }
             },
             bottomBar = {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
@@ -334,8 +356,8 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                 targetState = selectedTab,
                 modifier = Modifier.fillMaxSize().padding(padding),
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(durationMillis = 180, delayMillis = 60)) togetherWith
-                        fadeOut(animationSpec = tween(durationMillis = 150))
+                    fadeIn(animationSpec = tween(durationMillis = 110)) togetherWith
+                        fadeOut(animationSpec = tween(durationMillis = 90))
                 },
                 label = "Daymark section"
             ) { tab ->
@@ -355,7 +377,8 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                         onOpenTask = { editingTask = it; editorKind = CreateKind.TASK },
                         onOpenEvent = { editingEvent = it; editorKind = CreateKind.EVENT },
                         onOpenDeadline = { selectedTabName = MainTab.MORE.name; moreBackStack = listOf(MoreDestination.HUB.name, MoreDestination.DEADLINES.name); editingDeadline = it; editorKind = CreateKind.DEADLINE },
-                        onCreateTask = { editorKind = CreateKind.TASK }
+                        onCreateTask = { editorKind = CreateKind.TASK },
+                        onQuickCapture = { editorKind = CreateKind.QUICK_CAPTURE }
                     )
                     MainTab.SCHEDULE -> ScheduleScreen(
                         tasks = tasks, events = events, deadlines = deadlines, preferences = preferences,
@@ -654,6 +677,12 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                     editorKind = kind.takeIf { record != null }
                 }
             }
+        )
+    }
+    if (aiSheetOpen && localLlmEnabled) {
+        AiCommandSheet(
+            config = AiIntegrationConfigStore.snapshot(context),
+            onDismiss = { aiSheetOpen = false }
         )
     }
     }

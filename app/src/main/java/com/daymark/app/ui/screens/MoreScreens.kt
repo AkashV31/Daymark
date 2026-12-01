@@ -191,6 +191,11 @@ fun GoalsScreen(
     onOpen: (GoalEntity) -> Unit,
     onDelete: ((GoalEntity) -> Unit)? = null
 ) {
+    val today = LocalDate.now().toEpochDay()
+    val activityDaysByGoal = remember(activities) {
+        activities.groupBy { it.goalId }
+            .mapValues { (_, rows) -> rows.mapTo(mutableSetOf()) { it.activityEpochDay } }
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Goals", "Something worth moving toward", onBack = onBack)
         if (goals.isEmpty()) {
@@ -199,7 +204,7 @@ fun GoalsScreen(
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 6.dp, 18.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 item { SectionHeading("In motion", "New goal", onAdd) }
                 items(goals, key = { it.id }) { goal ->
-                    val streak = goalStreak(goal.id, activities)
+                    val streak = goalStreak(activityDaysByGoal[goal.id].orEmpty(), today)
                     SoftCard(modifier = Modifier.fillMaxWidth().animateItem(), shape = RoundedCornerShape(23.dp), onClick = { onOpen(goal) }) {
                         Column(Modifier.padding(17.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -340,7 +345,11 @@ fun DeadlinesScreen(
     onDelete: ((DeadlineEntity) -> Unit)? = null
 ) {
     val today = LocalDate.now().toEpochDay()
-    val active = deadlines.filter { it.status != "COMPLETED" && !it.archived }.sortedBy { it.dueEpochDay }
+    val active = remember(deadlines) {
+        deadlines.filter { it.status != "COMPLETED" && !it.archived }.sortedBy { it.dueEpochDay }
+    }
+    val overdue = remember(active, today) { active.filter { it.dueEpochDay < today } }
+    val upcoming = remember(active, today) { active.filter { it.dueEpochDay >= today } }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Deadlines", "Dates that deserve a little room", onBack = onBack)
         if (active.isEmpty()) {
@@ -348,8 +357,6 @@ fun DeadlinesScreen(
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 6.dp, 18.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { SectionHeading("Open deadlines", "Add deadline", onAdd) }
-                val overdue = active.filter { it.dueEpochDay < today }
-                val upcoming = active.filter { it.dueEpochDay >= today }
                 if (overdue.isNotEmpty()) {
                     item { Text("OVERDUE · ${overdue.size}", modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, letterSpacing = .8f.sp) }
                     items(overdue, key = { it.id }) { deadline -> DeadlineCard(deadline, true, onOpen, onComplete, onDelete?.let { { it(deadline) } }, modifier = Modifier.animateItem()) }
@@ -516,9 +523,7 @@ private fun StatCard(value: String, label: String, modifier: Modifier = Modifier
     }
 }
 
-private fun goalStreak(goalId: String, activities: List<GoalActivityEntity>): Int {
-    val today = LocalDate.now().toEpochDay()
-    val days = activities.filter { it.goalId == goalId }.map { it.activityEpochDay }.toSet()
+private fun goalStreak(days: Set<Long>, today: Long): Int {
     var cursor = if (today in days) today else today - 1
     var streak = 0
     while (cursor in days) { streak++; cursor-- }

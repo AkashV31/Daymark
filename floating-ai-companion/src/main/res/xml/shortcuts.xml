@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="start_floating_assistant"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_assistant_short"
+        android:shortcutLongLabel="@string/shortcut_assistant_long">
+        <intent
+            android:action="com.daymark.companion.action.START_ASSISTANT"
+            android:targetClass="com.daymark.companion.MainActivity"
+            android:targetPackage="com.daymark.companion" />
+        <categories android:name="android.shortcut.category.CONVERSATION" />
+    </shortcut>
+</shortcuts>

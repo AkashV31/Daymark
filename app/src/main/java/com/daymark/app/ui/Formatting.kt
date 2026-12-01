@@ -11,31 +11,36 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private data class FormatKey(val pattern: String, val locale: Locale)
+private val formatters = ConcurrentHashMap<FormatKey, DateTimeFormatter>()
 
 @Composable
 fun rememberDaymarkNow(): LocalDateTime {
     val now by produceState(initialValue = LocalDateTime.now()) {
         while (true) {
-            value = LocalDateTime.now()
-            delay(30_000L)
+            val current = LocalDateTime.now()
+            value = current
+            val millisIntoMinute = current.second * 1_000L + current.nano / 1_000_000L
+            delay((60_000L - millisIntoMinute).coerceAtLeast(1L))
         }
     }
     return now
 }
 
-private fun dayFormat() = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
-private fun longDateFormat() = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.getDefault())
-private fun monthFormat() = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
-private fun time12Format() = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
-private fun time24Format() = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+private fun formatter(pattern: String): DateTimeFormatter {
+    val key = FormatKey(pattern, Locale.getDefault())
+    return formatters.computeIfAbsent(key) { DateTimeFormatter.ofPattern(it.pattern, it.locale) }
+}
 
-fun formatDay(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(dayFormat())
-fun formatLongDate(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(longDateFormat())
-fun formatMonth(date: LocalDate): String = date.format(monthFormat())
+fun formatDay(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(formatter("EEE, d MMM"))
+fun formatLongDate(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(formatter("EEEE, d MMMM yyyy"))
+fun formatMonth(date: LocalDate): String = date.format(formatter("MMMM yyyy"))
 fun formatTime(minuteOfDay: Int?, use24Hour: Boolean = false): String {
     if (minuteOfDay == null) return "Any time"
     val time = LocalTime.of((minuteOfDay / 60).coerceIn(0, 23), (minuteOfDay % 60).coerceIn(0, 59))
-    return time.format(if (use24Hour) time24Format() else time12Format())
+    return time.format(formatter(if (use24Hour) "HH:mm" else "h:mm a"))
 }
 fun greetingForHour(hour: Int = LocalTime.now().hour): String = when (hour) {
     in 5..11 -> "Good morning"
@@ -49,7 +54,7 @@ fun relativeDateLabel(epochDay: Long, today: LocalDate = LocalDate.now()): Strin
         today -> "Today"
         today.plusDays(1) -> "Tomorrow"
         today.minusDays(1) -> "Yesterday"
-        else -> date.format(dayFormat())
+        else -> date.format(formatter("EEE, d MMM"))
     }
 }
 fun remainingLabel(

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,9 +43,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,6 +63,7 @@ import androidx.core.content.ContextCompat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import com.daymark.app.data.AiIntegrationConfigStore
 import com.daymark.app.data.DashboardConfigurationEntity
 import com.daymark.app.data.DashboardWidgets
 import com.daymark.app.data.NotificationSoundEntity
@@ -67,6 +71,7 @@ import com.daymark.app.data.UserPreferencesEntity
 import com.daymark.app.BuildConfig
 import com.daymark.app.notifications.NotificationSoundCatalog
 import com.daymark.app.notifications.McpBridgeService
+import com.daymark.app.notifications.McpServerState
 import com.daymark.app.ui.components.PrimaryAction
 import com.daymark.app.ui.components.ScreenHeader
 import com.daymark.app.ui.components.SectionHeading
@@ -76,6 +81,15 @@ import com.daymark.app.ui.components.TinyPill
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.Check
 import com.daymark.app.ui.theme.allAccents
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
 
 private data class ModeOption(val id: String, val title: String)
 private val modeOptions = listOf(
@@ -436,9 +450,30 @@ private fun SettingsContent(
 @Composable
 private fun AgentBridgeSettings() {
     val context = LocalContext.current
-    var enabled by remember { mutableStateOf(McpBridgeService.isEnabled(context)) }
-    val address = McpBridgeService.localAddress()
-    val token = remember { McpBridgeService.token(context) }
+    val config by AiIntegrationConfigStore.observe(context).collectAsState()
+    val serverStatus by McpBridgeService.serverStatus.collectAsState()
+    val scope = rememberCoroutineScope()
+    val localAddress = remember { McpBridgeService.localAddress() }
+    var portText by rememberSaveable(config.mcpPort) { mutableStateOf(config.mcpPort.toString()) }
+    var llmBaseUrl by rememberSaveable(config.llmBaseUrl) { mutableStateOf(config.llmBaseUrl) }
+    var llmModelName by rememberSaveable(config.llmModelName) { mutableStateOf(config.llmModelName) }
+    var showToken by rememberSaveable { mutableStateOf(false) }
+    var showRegenerateConfirmation by rememberSaveable { mutableStateOf(false) }
+    var statusMessage by rememberSaveable { mutableStateOf("") }
+    var connectionMessage by rememberSaveable { mutableStateOf("") }
+    var testingConnection by remember { mutableStateOf(false) }
+    val token = config.mcpBearerToken
+    val endpointHost = if (config.mcpAllowLan) localAddress ?: "<phone-ip>" else "127.0.0.1"
+
+    val serverStatusText = when {
+        !config.mcpEnabled -> "Stopped — the MCP bridge is disabled."
+        serverStatus.state == McpServerState.RUNNING ->
+            "Running — bound to ${serverStatus.boundAddress}:${serverStatus.port}."
+        serverStatus.state == McpServerState.BIND_ERROR ->
+            "Bind error — ${serverStatus.errorMessage ?: "the server could not start"}."
+        else -> "Enabled — waiting for the MCP server to start."
+    }
+
     SectionHeading("Agent integrations")
     SoftCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -446,34 +481,309 @@ private fun AgentBridgeSettings() {
                 Column(Modifier.weight(1f)) {
                     Text("Local MCP bridge", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (enabled) "Hermes and OpenClaw can access tasks on this Wi-Fi network." else "Connect Hermes or OpenClaw using MCP when you need it.",
+                        "Connect Hermes, OpenClaw, or another MCP client to Daymark.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(checked = enabled, onCheckedChange = { turnOn ->
-                    val intent = Intent(context, McpBridgeService::class.java).apply {
-                        action = if (turnOn) null else McpBridgeService.ACTION_STOP
-                    }
-                    runCatching {
-                        if (turnOn) ContextCompat.startForegroundService(context, intent) else context.startService(intent)
-                        enabled = turnOn
+                Switch(checked = config.mcpEnabled, onCheckedChange = { turnOn ->
+                    try {
+                        AiIntegrationConfigStore.update(context) { it.copy(mcpEnabled = turnOn) }
+                        if (turnOn) {
+                            ContextCompat.startForegroundService(
+                                context,
+                                Intent(context, McpBridgeService::class.java)
+                            )
+                        } else {
+                            context.stopService(Intent(context, McpBridgeService::class.java))
+                        }
+                        statusMessage = ""
+                    } catch (error: Exception) {
+                        if (turnOn) {
+                            AiIntegrationConfigStore.update(context) { it.copy(mcpEnabled = false) }
+                            context.stopService(Intent(context, McpBridgeService::class.java))
+                        }
+                        statusMessage = error.message ?: "Could not update the MCP bridge."
                     }
                 })
             }
-            Text("Only devices on your local network with this token can connect. Use a trusted Wi-Fi network and turn the bridge off when finished.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (enabled) {
-                Text("Endpoint: http://${address ?: "<phone-ip>"}:${McpBridgeService.PORT}/mcp", style = MaterialTheme.typography.bodySmall)
-                Text("Bearer token: $token", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("Available tools: list tasks, create task, complete task.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "The server binds to this phone only by default. Allow LAN access only on a trusted network.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Allow local network (LAN) access", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "When off, only apps on this phone can connect.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = config.mcpAllowLan,
+                    enabled = config.mcpEnabled,
+                    onCheckedChange = { allowLan ->
+                        AiIntegrationConfigStore.update(context) { it.copy(mcpAllowLan = allowLan) }
+                        statusMessage = ""
+                    }
+                )
+            }
+
+            OutlinedTextField(
+                value = portText,
+                onValueChange = { portText = it.filter(Char::isDigit).take(5) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("MCP port") },
+                singleLine = true,
+                shape = RoundedCornerShape(15.dp)
+            )
+            OutlinedButton(
+                onClick = {
+                    val port = portText.toIntOrNull()
+                    if (port == null || port !in 1..65535) {
+                        statusMessage = "Enter a port between 1 and 65535."
+                    } else {
+                        AiIntegrationConfigStore.update(context) { it.copy(mcpPort = port) }
+                        statusMessage = ""
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Apply port")
+            }
+
+            Text(
+                "Server status: $serverStatusText",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (serverStatus.state == McpServerState.BIND_ERROR) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (config.mcpEnabled && serverStatus.state != McpServerState.RUNNING) {
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            ContextCompat.startForegroundService(
+                                context,
+                                Intent(context, McpBridgeService::class.java).apply {
+                                    action = McpBridgeService.ACTION_RESTART
+                                }
+                            )
+                            statusMessage = ""
+                        } catch (error: Exception) {
+                            statusMessage = error.message ?: "Could not start the MCP server."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(if (serverStatus.state == McpServerState.BIND_ERROR) "Retry server" else "Start server")
+                }
+            }
+            if (config.mcpEnabled || config.localLlmEnabled) {
+                OutlinedTextField(
+                    value = if (showToken) token else if (token.isEmpty()) "Generated when an integration is enabled" else "************************",
+                    onValueChange = {},
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Bearer token") },
+                    readOnly = true,
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(onClick = { showToken = !showToken }, modifier = Modifier.weight(1f)) {
+                        Text(if (showToken) "Hide token" else "Reveal token")
+                    }
+                    OutlinedButton(
+                        onClick = { showRegenerateConfirmation = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Regenerate")
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Daymark access token", token))
+                        android.widget.Toast.makeText(
+                            context,
+                            "Token copied. Paste it into the companion app.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Copy token for companion app")
+                }
+            }
+            if (config.mcpEnabled) {
+                Text("Endpoint: http://$endpointHost:${config.mcpPort}/mcp", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Tools: add_task, complete_task, list_tasks, add_reminder, get_agenda, search_notes, create_note, list_deadlines, update_goal_progress.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedButton(onClick = {
                     val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val endpoint = "http://${address ?: "<phone-ip>"}:${McpBridgeService.PORT}/mcp"
+                    val endpoint = "http://$endpointHost:${config.mcpPort}/mcp"
                     val config = """{"mcpServers":{"daymark":{"url":"$endpoint","headers":{"Authorization":"Bearer $token"}}}}"""
                     clipboard.setPrimaryClip(ClipData.newPlainText("Daymark MCP config", config))
                 }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Copy agent connection config") }
             }
+            if (statusMessage.isNotBlank()) {
+                Text(statusMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
         }
+    }
+
+    SectionHeading("AI assistant & companion access")
+    SoftCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("AI tool access", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Enables the in-app local assistant and lets a connected companion use Daymark tools. A hosted API may receive your prompts.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = config.localLlmEnabled,
+                    onCheckedChange = { enabled ->
+                        AiIntegrationConfigStore.update(context) { it.copy(localLlmEnabled = enabled) }
+                    }
+                )
+            }
+            OutlinedTextField(
+                value = llmBaseUrl,
+                onValueChange = { llmBaseUrl = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Local model base URL") },
+                singleLine = true,
+                shape = RoundedCornerShape(15.dp)
+            )
+            OutlinedTextField(
+                value = llmModelName,
+                onValueChange = { llmModelName = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Model ID") },
+                singleLine = true,
+                shape = RoundedCornerShape(15.dp)
+            )
+            Button(
+                onClick = {
+                    if (!AiIntegrationConfigStore.isAllowedLlmBaseUrl(llmBaseUrl)) {
+                        connectionMessage = "Use HTTPS or an HTTP URL pointing to localhost, 127.0.0.1, or ::1."
+                    } else if (llmModelName.isBlank()) {
+                        connectionMessage = "Enter the model ID exposed by the local server."
+                    } else {
+                        try {
+                            AiIntegrationConfigStore.update(context) {
+                                it.copy(llmBaseUrl = llmBaseUrl.trim(), llmModelName = llmModelName.trim())
+                            }
+                            statusMessage = ""
+                        } catch (error: Exception) {
+                            connectionMessage = error.message ?: "Could not save the local LLM settings."
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Save LLM settings")
+            }
+            OutlinedButton(
+                onClick = {
+                    if (!AiIntegrationConfigStore.isAllowedLlmBaseUrl(llmBaseUrl)) {
+                        connectionMessage = "Use HTTPS or a loopback HTTP URL for the local server."
+                    } else if (llmModelName.isBlank()) {
+                        connectionMessage = "Enter the model ID exposed by the local server."
+                    } else {
+                        testingConnection = true
+                        connectionMessage = ""
+                        scope.launch {
+                            connectionMessage = try {
+                                val modelIds = withContext(Dispatchers.IO) { fetchLlmModelIds(llmBaseUrl.trim()) }
+                                if (llmModelName.trim() in modelIds) {
+                                    "Connected. Model '${llmModelName.trim()}' is available."
+                                } else {
+                                    "Connected, but model '${llmModelName.trim()}' was not listed. Available models: ${modelIds.joinToString().ifBlank { "none" }}."
+                                }
+                            } catch (_: SocketTimeoutException) {
+                                "Connection timed out after 2 seconds. Check that llama-server is running."
+                            } catch (error: IOException) {
+                                error.message ?: "Could not reach the local LLM server."
+                            } catch (_: JSONException) {
+                                "The server returned an invalid /models response."
+                            } catch (error: Exception) {
+                                error.message ?: "Could not test the local LLM connection."
+                            }
+                            testingConnection = false
+                        }
+                    }
+                },
+                enabled = !testingConnection,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                if (testingConnection) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(if (testingConnection) "Testing connection" else "Test connection")
+            }
+            if (connectionMessage.isNotBlank()) {
+                Text(connectionMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    if (showRegenerateConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showRegenerateConfirmation = false },
+            title = { Text("Regenerate integration token?") },
+            text = { Text("MCP clients and the local AI bridge using the current token will immediately lose access.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    AiIntegrationConfigStore.regenerateToken(context)
+                    showToken = false
+                    showRegenerateConfirmation = false
+                }) { Text("Regenerate") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRegenerateConfirmation = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+private fun fetchLlmModelIds(baseUrl: String): List<String> {
+    val endpoint = URL("${baseUrl.trimEnd('/')}/models")
+    val connection = endpoint.openConnection() as HttpURLConnection
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 2_000
+        connection.readTimeout = 2_000
+        val responseCode = connection.responseCode
+        if (responseCode !in 200..299) {
+            throw IOException("The local LLM server returned HTTP $responseCode.")
+        }
+        val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val models = JSONObject(response).optJSONArray("data")
+            ?: throw JSONException("The response did not contain a models list.")
+        return (0 until models.length()).mapNotNull { index ->
+            models.optJSONObject(index)?.optString("id")?.takeIf(String::isNotBlank)
+        }
+    } finally {
+        connection.disconnect()
     }
 }
 

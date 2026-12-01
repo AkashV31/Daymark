@@ -15,6 +15,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,8 +32,36 @@ import com.daymark.app.ui.components.SoftCard
 import com.daymark.app.ui.components.TaskRow
 import com.daymark.app.ui.rememberDaymarkNow
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class TaskFilter(val label: String) { FOCUS("Focus"), TODAY("Today"), UPCOMING("Upcoming"), OVERDUE("Overdue"), ANYTIME("Anytime"), COMPLETED("Completed"), ALL("All") }
+private data class TaskProjection(val tasks: List<TaskEntity>, val counts: Map<TaskFilter, Int>)
+
+private fun projectTasks(tasks: List<TaskEntity>, filter: TaskFilter, today: Long): TaskProjection {
+    val open = tasks.filter { !it.archived && it.status != "COMPLETED" && it.status != "SKIPPED" }
+    val completed = tasks.filter { !it.archived && it.status == "COMPLETED" }
+    val counts = mapOf(
+        TaskFilter.FOCUS to open.count { it.dueEpochDay != null && it.dueEpochDay <= today },
+        TaskFilter.TODAY to open.count { it.dueEpochDay == today },
+        TaskFilter.UPCOMING to open.count { it.dueEpochDay != null && it.dueEpochDay > today },
+        TaskFilter.OVERDUE to open.count { it.dueEpochDay != null && it.dueEpochDay < today },
+        TaskFilter.ANYTIME to open.count { it.dueEpochDay == null },
+        TaskFilter.COMPLETED to completed.size,
+        TaskFilter.ALL to open.size + completed.size
+    )
+    val filtered = when (filter) {
+        TaskFilter.FOCUS -> open.filter { it.dueEpochDay != null && it.dueEpochDay <= today }
+            .sortedWith(compareBy<TaskEntity> { it.dueEpochDay }.thenByDescending { it.priorityRank() }.thenBy { it.dueMinuteOfDay ?: Int.MAX_VALUE })
+        TaskFilter.TODAY -> open.filter { it.dueEpochDay == today }.sortedWith(taskSort())
+        TaskFilter.UPCOMING -> open.filter { it.dueEpochDay != null && it.dueEpochDay > today }.sortedWith(taskSort())
+        TaskFilter.OVERDUE -> open.filter { it.dueEpochDay != null && it.dueEpochDay < today }.sortedWith(taskSort())
+        TaskFilter.ANYTIME -> open.filter { it.dueEpochDay == null }
+        TaskFilter.COMPLETED -> completed.sortedByDescending { it.completedAtMillis }
+        TaskFilter.ALL -> (open + completed).sortedWith(taskSort())
+    }
+    return TaskProjection(filtered, counts)
+}
 
 @Composable
 fun TasksScreen(
@@ -47,21 +76,12 @@ fun TasksScreen(
     var selected by rememberSaveable { mutableStateOf(TaskFilter.FOCUS.name) }
     val filter = TaskFilter.entries.firstOrNull { it.name == selected } ?: TaskFilter.TODAY
     val today = rememberDaymarkNow().toLocalDate().toEpochDay()
-
-    val filtered = remember(tasks, filter, today) {
-        val o = tasks.filter { !it.archived && it.status != "COMPLETED" && it.status != "SKIPPED" }
-        val c = tasks.filter { !it.archived && it.status == "COMPLETED" }.sortedByDescending { it.completedAtMillis }
-        when (filter) {
-            TaskFilter.FOCUS -> o.filter { it.dueEpochDay != null && it.dueEpochDay <= today }
-                .sortedWith(compareBy<TaskEntity> { it.dueEpochDay }.thenByDescending { it.priorityRank() }.thenBy { it.dueMinuteOfDay ?: Int.MAX_VALUE })
-            TaskFilter.TODAY -> o.filter { it.dueEpochDay == today }.sortedWith(taskSort())
-            TaskFilter.UPCOMING -> o.filter { it.dueEpochDay != null && it.dueEpochDay > today }.sortedWith(taskSort())
-            TaskFilter.OVERDUE -> o.filter { it.dueEpochDay != null && it.dueEpochDay < today }.sortedWith(taskSort())
-            TaskFilter.ANYTIME -> o.filter { it.dueEpochDay == null }
-            TaskFilter.COMPLETED -> c
-            TaskFilter.ALL -> (o + c).sortedWith(taskSort())
-        }
+    var projection by remember { mutableStateOf(TaskProjection(emptyList(), emptyMap())) }
+    LaunchedEffect(tasks, filter, today) {
+        projection = withContext(Dispatchers.Default) { projectTasks(tasks, filter, today) }
     }
+    val filtered = projection.tasks
+    val filterCounts = projection.counts
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Tasks", "A clear view of what’s in motion", onSearch = onSearch)
@@ -73,7 +93,7 @@ fun TasksScreen(
                 FilterChip(
                     selected = filter == item,
                     onClick = { selected = item.name },
-                    label = { Text(item.label) }
+                    label = { Text("${item.label} · ${filterCounts[item] ?: 0}") }
                 )
             }
         }

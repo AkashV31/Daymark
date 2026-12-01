@@ -42,9 +42,30 @@ Whether you're managing complex course syllabi, tracking multi-step projects, sc
 * **Actionable Alerts:** Complete or snooze (10m) tasks straight from the notification shade without launching the app.
 * **Custom Sounds:** Includes 9 built-in notification tones plus the Android default, with support for importing your own audio tones.
 
-### 🔌 Optional Local Agent Bridge
-* Connect compatible agents such as Hermes or OpenClaw through the token-authenticated MCP endpoint.
-* While enabled, the bridge provides task listing, creation, and completion over your local network. It does not sync data to a cloud service; disable it when you are done.
+### 🔌 Optional MCP & Local AI
+* The MCP server is off by default and binds to `127.0.0.1:8765`; LAN access must be enabled separately.
+* Its shared tool registry supports task creation/completion/listing, reminders, agenda lookup, note search/creation, deadlines, and goal progress.
+* An independently opt-in local assistant connects to an OpenAI-compatible `/v1` endpoint (by default `http://127.0.0.1:8080/v1`) and can execute the same tools.
+* The exported content provider uses the same bearer token. Tokens are masked in Settings and excluded from Daymark JSON backups.
+* Neither integration starts on boot. Turning both off leaves the server stopped and the in-app AI interface hidden.
+
+### 🪟 Floating AI Companion
+* `floating-ai-companion` is a separate Android app with a launcher shortcut that starts a movable, system-wide assistant window.
+* Configure a local OpenAI-compatible model (loopback only) or a hosted OpenAI-compatible API (HTTPS). API keys and the Daymark bridge token are encrypted with an Android Keystore key and are not included in Android backups.
+* The companion discovers tool schemas from Daymark's authenticated provider and currently supports Daymark's nine shared tools. Enable **AI tool access** in Daymark Settings and paste its copied bearer token into the companion.
+* Grant the companion **Display over other apps** permission before starting the overlay. The user-started overlay runs as a `specialUse` foreground service and stops when its window is closed.
+* Hosted API mode sends prompts and any included Daymark data to the configured endpoint. Local mode uses the configured local server; its HTTP connection is restricted to loopback.
+
+Build both debug APKs from the repository root with `.\gradlew.bat :app:assembleDebug :floating-ai-companion:assembleDebug`. Install Daymark first, then install the companion APK from `floating-ai-companion/build/outputs/apk/debug/floating-ai-companion-debug.apk`; the Daymark debug APK is `app/build/outputs/apk/debug/app-debug.apk`.
+
+For a separate companion app to discover Daymark on Android 11+, declare both Daymark authorities in its manifest:
+
+```xml
+<queries>
+    <provider android:authorities="com.daymark.app.aibridge" />
+    <provider android:authorities="com.daymark.app.debug.aibridge" />
+</queries>
+```
 
 ### 🎯 Goals & Milestone Tracking
 * Long-term ambition tracking divided into tangible, achievable milestones.
@@ -73,7 +94,8 @@ Whether you're managing complex course syllabi, tracking multi-step projects, sc
 * **Zero telemetry, zero ads, zero remote analytics.**
 * All data is stored in a sandboxed local SQLite database.
 * **Backup & Restore:** Full one-tap JSON export and import for seamless migrations between devices.
-* The optional local agent bridge accepts connections only while enabled; Daymark has no cloud sync or external data service.
+* The MCP bridge and local AI are opt-in. The local AI URL permits HTTPS or loopback-only HTTP; use a trusted endpoint.
+* Daymark's JSON backup contains app data, not integration credentials.
 
 ---
 
@@ -153,9 +175,9 @@ Daymark requests minimal permissions strictly needed for its functionality:
 | `VIBRATE` | Haptic alert feedback when notifications arrive |
 | `FOREGROUND_SERVICE` | Keeps the user-enabled local agent bridge running in the foreground |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | Declares the local agent bridge's Android 14+ foreground-service type |
-| `INTERNET` | Allows the optional, user-enabled MCP bridge to accept local-network connections |
+| `INTERNET` | Supports the optional MCP bridge and configured local AI endpoint |
 
-*Daymark has no cloud sync, telemetry, or external data service. The optional agent bridge only exposes task tools on your local network while enabled.*
+*Daymark has no cloud sync or telemetry. The MCP server is not started on boot and accepts connections only while enabled.*
 
 ---
 
