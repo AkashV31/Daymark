@@ -7,9 +7,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import com.daymark.app.DaymarkApplication
+import com.daymark.app.ai.tools.UserOnlyTools
 import com.daymark.app.data.AiIntegrationConfigStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.SerializationException
@@ -26,10 +28,13 @@ class DaymarkAiBridgeProvider : ContentProvider() {
                     resultJson = errorJson("UNAVAILABLE", "Daymark is not available.")
                 )
             val config = AiIntegrationConfigStore.snapshot(appContext)
-            if (!config.localLlmEnabled) {
+            if (!config.companionAccessEnabled) {
                 return response(
                     ok = false,
-                    resultJson = errorJson("LLM_DISABLED", "Enable the local LLM integration in Daymark settings.")
+                    resultJson = errorJson(
+                        "ACCESS_DISABLED",
+                        "Turn on Companion app access in Daymark Settings → AI assistant & companion access."
+                    )
                 )
             }
 
@@ -56,7 +61,7 @@ class DaymarkAiBridgeProvider : ContentProvider() {
                     ok = false,
                     resultJson = errorJson("UNAVAILABLE", "Daymark services are not available.")
                 )
-            val registry = DaymarkToolRegistry(daymarkApp)
+            val registry = daymarkApp.toolRegistry
             if (method == METHOD_LIST_TOOLS) {
                 val result = JSONObject()
                     .put("ok", true)
@@ -69,15 +74,20 @@ class DaymarkAiBridgeProvider : ContentProvider() {
                                         .put("name", definition.name)
                                         .put("description", definition.description)
                                         .put("inputSchema", JSONObject(definition.inputSchema().toString()))
+                                        .put("userOnly", definition.name in UserOnlyTools.names)
                                 )
                             }
                         }
                     )
                 return response(ok = true, resultJson = result.toString())
             }
+            // Binder threads are limited; never let a slow tool pin one indefinitely.
             val result = runBlocking(Dispatchers.IO) {
-                registry.execute(method, arguments)
-            }
+                withTimeoutOrNull(CALL_TIMEOUT_MILLIS) { registry.execute(method, arguments) }
+            } ?: return response(
+                ok = false,
+                resultJson = errorJson("TIMEOUT", "Daymark took too long to run $method.")
+            )
             response(result.ok, result.compactJson())
         } catch (error: Throwable) {
             Log.e(TAG, "AI bridge call failed.", error)
@@ -127,6 +137,7 @@ class DaymarkAiBridgeProvider : ContentProvider() {
         const val RESULT_OK = "ok"
         const val RESULT_JSON = "result_json"
         const val METHOD_LIST_TOOLS = "tools/list"
+        private const val CALL_TIMEOUT_MILLIS = 20_000L
         private const val TAG = "DaymarkAiBridge"
     }
 }

@@ -48,15 +48,6 @@ fun greetingForHour(hour: Int = LocalTime.now().hour): String = when (hour) {
     in 17..21 -> "Good evening"
     else -> "Hello"
 }
-fun relativeDateLabel(epochDay: Long, today: LocalDate = LocalDate.now()): String {
-    val date = LocalDate.ofEpochDay(epochDay)
-    return when (date) {
-        today -> "Today"
-        today.plusDays(1) -> "Tomorrow"
-        today.minusDays(1) -> "Yesterday"
-        else -> date.format(formatter("EEE, d MMM"))
-    }
-}
 fun remainingLabel(
     epochDay: Long,
     minuteOfDay: Int? = null,

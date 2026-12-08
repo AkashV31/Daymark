@@ -10,24 +10,32 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -48,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -60,6 +69,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daymark.app.data.DashboardWidgets
 import com.daymark.app.data.AiIntegrationConfigStore
+import com.daymark.app.data.AppearancePreferencesStore
 import com.daymark.app.data.DeadlineEntity
 import com.daymark.app.data.EventEntity
 import com.daymark.app.data.GoalEntity
@@ -96,6 +106,8 @@ import com.daymark.app.ui.sheets.QuickCaptureSheet
 import com.daymark.app.ui.sheets.SearchSheet
 import com.daymark.app.ui.sheets.TaskEditorSheet
 import com.daymark.app.ui.theme.DaymarkTheme
+import com.daymark.app.ui.theme.LocalDaymarkDesign
+import com.daymark.app.ui.theme.Motion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -126,6 +138,7 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
 
     val context = LocalContext.current
     val aiIntegrationConfig by AiIntegrationConfigStore.observe(context).collectAsState()
+    val appearancePreferences by AppearancePreferencesStore.observe(context).collectAsState()
     val focusMusicPrefs = remember(context) { context.getSharedPreferences("daymark_focus_music", android.content.Context.MODE_PRIVATE) }
     var focusMusicUriText by remember { mutableStateOf(focusMusicPrefs.getString("uri", null)) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -147,6 +160,13 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
         } else false
     }
 
+    val screenStateHolder = rememberSaveableStateHolder()
+    val preferencesLoaded by viewModel.preferencesLoaded.collectAsStateWithLifecycle()
+    // Tell Android 12+ which night mode Daymark uses so the launch splash matches the app's
+    // theme instead of the system's. Waits for the stored value so defaults never get written.
+    LaunchedEffect(preferencesLoaded, preferences.themeKey) {
+        if (preferencesLoaded) applyAppNightMode(context, preferences.themeKey)
+    }
     var addSheetOpen by remember { mutableStateOf(false) }
     var searchSheetOpen by remember { mutableStateOf(false) }
     var editorKind by remember { mutableStateOf<CreateKind?>(null) }
@@ -290,64 +310,87 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
         }
     }
 
-    DaymarkTheme(preferences.themeKey, preferences.accentKey) {
+    DaymarkTheme(
+        themeKey = preferences.themeKey,
+        accentKey = preferences.accentKey,
+        designStyle = appearancePreferences.designStyle,
+        fontChoice = appearancePreferences.fontChoice
+    ) {
+        val design = LocalDaymarkDesign.current
+        val showAddFab = selectedTab != MainTab.MORE || moreDestination in setOf(
+            MoreDestination.GOALS,
+            MoreDestination.PROJECTS,
+            MoreDestination.COURSES,
+            MoreDestination.DEADLINES
+        )
+        val openAiSheet: (() -> Unit)? = if (localLlmEnabled) ({ aiSheetOpen = true }) else null
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             floatingActionButton = {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                AnimatedVisibility(
+                    visible = showAddFab,
+                    enter = fadeIn(Motion.fastTween()) + scaleIn(initialScale = 0.88f, animationSpec = Motion.fastTween()),
+                    exit = fadeOut(Motion.fastTween()) + scaleOut(targetScale = 0.88f, animationSpec = Motion.fastTween())
                 ) {
-                    if (localLlmEnabled) {
-                        ExtendedFloatingActionButton(
-                            onClick = { aiSheetOpen = true },
-                            icon = {},
-                            text = { Text("Ask AI") },
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(17.dp)
-                        )
-                    }
-                    ExtendedFloatingActionButton(
+                    FloatingActionButton(
                         onClick = { addSheetOpen = true },
-                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                        text = { Text("Add") },
+                        modifier = Modifier.size(54.dp),
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(17.dp)
-                    )
+                        shape = RoundedCornerShape(design.buttonCorner + 4.dp),
+                        elevation = FloatingActionButtonDefaults.elevation(
+                            defaultElevation = if (design.useHairlineBorders) 1.dp else 3.dp,
+                            pressedElevation = 4.dp
+                        )
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add", modifier = Modifier.size(24.dp))
+                    }
                 }
             },
             bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
-                    MainTab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = selectedTab == tab,
-                            onClick = {
-                                selectedTabName = tab.name
-                                if (tab == MainTab.MORE) moreBackStack = listOf(MoreDestination.HUB.name)
-                            },
-                            icon = {
-                                val icon = when (tab) {
-                                    MainTab.HOME -> Icons.Rounded.Home
-                                    MainTab.SCHEDULE -> Icons.Rounded.CalendarMonth
-                                    MainTab.TASKS -> Icons.Rounded.Checklist
-                                    MainTab.NOTES -> Icons.AutoMirrored.Rounded.Notes
-                                    MainTab.MORE -> Icons.Rounded.MoreHoriz
-                                }
-                                Icon(icon, contentDescription = tab.label)
-                            },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .10f),
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                Column {
+                    if (design.useHairlineBorders) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
+                    }
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = if (design.useHairlineBorders) 0.dp else 1.dp
+                    ) {
+                        MainTab.entries.forEach { tab ->
+                            val isSelected = selectedTab == tab
+                            NavigationBarItem(
+                                selected = isSelected,
+                                onClick = {
+                                    selectedTabName = tab.name
+                                    if (tab == MainTab.MORE) moreBackStack = listOf(MoreDestination.HUB.name)
+                                },
+                                icon = {
+                                    val icon = when (tab) {
+                                        MainTab.HOME -> Icons.Rounded.Home
+                                        MainTab.SCHEDULE -> Icons.Rounded.CalendarMonth
+                                        MainTab.TASKS -> Icons.Rounded.Checklist
+                                        MainTab.NOTES -> Icons.AutoMirrored.Rounded.Notes
+                                        MainTab.MORE -> Icons.Rounded.MoreHoriz
+                                    }
+                                    Icon(icon, contentDescription = tab.label, modifier = Modifier.size(21.dp))
+                                },
+                                label = {
+                                    Text(
+                                        tab.label,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -356,17 +399,21 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                 targetState = selectedTab,
                 modifier = Modifier.fillMaxSize().padding(padding),
                 transitionSpec = {
-                    fadeIn(animationSpec = tween(durationMillis = 110)) togetherWith
-                        fadeOut(animationSpec = tween(durationMillis = 90))
+                    // Plain crossfade: scaling the whole screen forced an offscreen layer per frame.
+                    fadeIn(Motion.fastTween(170)) togetherWith fadeOut(Motion.fastTween(90))
                 },
                 label = "Daymark section"
             ) { tab ->
+              // Keeps each tab's scroll position and local UI state (filters, selected view)
+              // when switching away and back, instead of rebuilding it from scratch.
+              screenStateHolder.SaveableStateProvider("tab:${tab.name}") {
                 when (tab) {
                     MainTab.HOME -> HomeScreen(
                         tasks = tasks, events = events, deadlines = deadlines, goals = goals,
                         goalActivities = goalActivities, notes = notes, courses = courses,
                         dashboard = dashboard, preferences = preferences,
                         onSearch = { searchSheetOpen = true },
+                        onAskAi = openAiSheet,
                         onOpenTasks = { selectedTabName = MainTab.TASKS.name },
                         onOpenSchedule = { selectedTabName = MainTab.SCHEDULE.name },
                         onOpenGoals = { selectedTabName = MainTab.MORE.name; moreBackStack = listOf(MoreDestination.HUB.name, MoreDestination.GOALS.name) },
@@ -384,6 +431,7 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                         tasks = tasks, events = events, deadlines = deadlines, preferences = preferences,
                         recurrenceRules = recurrenceRules,
                         onSearch = { searchSheetOpen = true },
+                        onAskAi = openAiSheet,
                         onOpenTask = { editingTask = it; editorKind = CreateKind.TASK },
                         onOpenEvent = { editingEvent = it; editorKind = CreateKind.EVENT },
                         onOpenDeadline = { selectedTabName = MainTab.MORE.name; moreBackStack = listOf(MoreDestination.HUB.name, MoreDestination.DEADLINES.name); editingDeadline = it; editorKind = CreateKind.DEADLINE }
@@ -391,6 +439,7 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                     MainTab.TASKS -> TasksScreen(
                         tasks = tasks, preferences = preferences,
                         onSearch = { searchSheetOpen = true },
+                        onAskAi = openAiSheet,
                         onOpenTask = { editingTask = it; editorKind = CreateKind.TASK },
                         onToggleTask = { task -> if (task.status == "COMPLETED") viewModel.uncompleteTask(task.id) else viewModel.completeTask(task.id) },
                         onCreateTask = { editorKind = CreateKind.TASK },
@@ -399,79 +448,98 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                     MainTab.NOTES -> NotesScreen(
                         notes = notes,
                         onSearch = { searchSheetOpen = true },
+                        onAskAi = openAiSheet,
                         onCreate = { editorKind = CreateKind.NOTE },
                         onOpen = { editingNote = it; editorKind = CreateKind.NOTE },
                         onDeleteNote = { viewModel.deleteNote(it.id) }
                     )
-                    MainTab.MORE -> when (moreDestination) {
-                        MoreDestination.HUB -> MoreHubScreen { pushMore(it) }
-                        MoreDestination.GOALS -> GoalsScreen(
-                            goals, goalActivities,
-                            onBack = { popMore() },
-                            onAdd = { editingGoal = null; editorKind = CreateKind.GOAL },
-                            onOpen = { editingGoal = it; editorKind = CreateKind.GOAL },
-                            onDelete = { deleteConfirmation = DeleteConfirmation.Goal(it) }
-                        )
-                        MoreDestination.PROJECTS -> ProjectsScreen(
-                            projects,
-                            onBack = { popMore() },
-                            onAdd = { editingProject = null; editorKind = CreateKind.PROJECT },
-                            onOpen = { editingProject = it; editorKind = CreateKind.PROJECT },
-                            onDelete = { deleteConfirmation = DeleteConfirmation.Project(it) }
-                        )
-                        MoreDestination.COURSES -> CoursesScreen(
-                            courses,
-                            onBack = { popMore() },
-                            onAdd = { editingCourse = null; editorKind = CreateKind.COURSE },
-                            onOpen = { editingCourse = it; editorKind = CreateKind.COURSE },
-                            onDelete = { deleteConfirmation = DeleteConfirmation.Course(it) }
-                        )
-                        MoreDestination.DEADLINES -> DeadlinesScreen(
-                            deadlines,
-                            onBack = { popMore() },
-                            onAdd = { editingDeadline = null; editorKind = CreateKind.DEADLINE },
-                            onOpen = { editingDeadline = it; editorKind = CreateKind.DEADLINE },
-                            onComplete = { viewModel.completeDeadline(it.id) },
-                            onDelete = { viewModel.deleteDeadline(it.id) }
-                        )
-                        MoreDestination.INSIGHTS -> InsightsScreen(tasks, completions, goals, goalActivities) { popMore() }
-                        MoreDestination.FOCUS -> FocusScreen(
-                            tasks = tasks,
-                            musicUri = focusMusicUriText?.let(Uri::parse),
-                            onBack = { popMore() },
-                            onCompleteTask = { viewModel.completeTask(it) },
-                            onChooseMusic = { focusMusicLauncher.launch(arrayOf("audio/*")) },
-                            onUseAmbientMusic = { focusMusicPrefs.edit().remove("uri").apply(); focusMusicUriText = null }
-                        )
-                        MoreDestination.SETTINGS -> SettingsScreen(
-                            preferences = preferences,
-                            dashboard = dashboard,
-                            sounds = sounds,
-                            notificationsEnabled = notificationEnabled,
-                            exactAlarmsAllowed = exactAlarmsAllowed,
-                            onBack = { popMore() },
-                            onSaveName = { viewModel.savePreferences(preferences.copy(displayName = it)) },
-                            onTheme = { viewModel.setTheme(it) },
-                            onAccent = { viewModel.setAccent(it) },
-                            onToggle24HourClock = { viewModel.setUse24HourClock(it) },
-                            onToggleLoudReminders = { viewModel.setLoudReminders(it) },
-                            onSound = { viewModel.selectSound(it) },
-                            onTestSound = { viewModel.sendTestNotification() },
-                            onImportSound = { audioLauncher.launch(arrayOf("audio/*")) },
-                            onRequestNotificationPermission = {
-                                if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                else openAppNotificationSettings(context)
-                            },
-                            onOpenNotificationSettings = { openAppNotificationSettings(context) },
-                            onOpenExactAlarmSettings = { openExactAlarmSettings(context) },
-                            onDashboardChange = { viewModel.updateDashboard(it) },
-                            onMoveWidget = { key, delta -> viewModel.moveDashboardWidget(key, delta) },
-                            onExportBackup = { exportLauncher.launch("Daymark-backup-v1.json") },
-                            onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/json", "application/octet-stream")) },
-                            onResetData = { viewModel.resetApplicationData() }
-                        )
+                    MainTab.MORE -> AnimatedContent(
+                        targetState = moreDestination,
+                        transitionSpec = {
+                            val forward = targetState != MoreDestination.HUB
+                            val enterOffset = if (forward) { width: Int -> width / 12 } else { width: Int -> -width / 12 }
+                            val exitOffset = if (forward) { width: Int -> -width / 16 } else { width: Int -> width / 16 }
+                            (slideInHorizontally(Motion.standardTween(190), enterOffset) + fadeIn(Motion.fastTween(150))) togetherWith
+                                (slideOutHorizontally(Motion.fastTween(130), exitOffset) + fadeOut(Motion.fastTween(110)))
+                        },
+                        label = "More destination"
+                    ) { currentMore ->
+                      screenStateHolder.SaveableStateProvider("more:${currentMore.name}") {
+                        when (currentMore) {
+                            MoreDestination.HUB -> MoreHubScreen { pushMore(it) }
+                            MoreDestination.GOALS -> GoalsScreen(
+                                goals, goalActivities,
+                                onBack = { popMore() },
+                                onAdd = { editingGoal = null; editorKind = CreateKind.GOAL },
+                                onOpen = { editingGoal = it; editorKind = CreateKind.GOAL },
+                                onDelete = { deleteConfirmation = DeleteConfirmation.Goal(it) }
+                            )
+                            MoreDestination.PROJECTS -> ProjectsScreen(
+                                projects,
+                                onBack = { popMore() },
+                                onAdd = { editingProject = null; editorKind = CreateKind.PROJECT },
+                                onOpen = { editingProject = it; editorKind = CreateKind.PROJECT },
+                                onDelete = { deleteConfirmation = DeleteConfirmation.Project(it) }
+                            )
+                            MoreDestination.COURSES -> CoursesScreen(
+                                courses,
+                                onBack = { popMore() },
+                                onAdd = { editingCourse = null; editorKind = CreateKind.COURSE },
+                                onOpen = { editingCourse = it; editorKind = CreateKind.COURSE },
+                                onDelete = { deleteConfirmation = DeleteConfirmation.Course(it) }
+                            )
+                            MoreDestination.DEADLINES -> DeadlinesScreen(
+                                deadlines,
+                                onBack = { popMore() },
+                                onAdd = { editingDeadline = null; editorKind = CreateKind.DEADLINE },
+                                onOpen = { editingDeadline = it; editorKind = CreateKind.DEADLINE },
+                                onComplete = { viewModel.completeDeadline(it.id) },
+                                onDelete = { viewModel.deleteDeadline(it.id) }
+                            )
+                            MoreDestination.INSIGHTS -> InsightsScreen(tasks, completions, goals, goalActivities) { popMore() }
+                            MoreDestination.FOCUS -> FocusScreen(
+                                tasks = tasks,
+                                musicUri = focusMusicUriText?.let(Uri::parse),
+                                onBack = { popMore() },
+                                onCompleteTask = { viewModel.completeTask(it) },
+                                onChooseMusic = { focusMusicLauncher.launch(arrayOf("audio/*")) },
+                                onUseAmbientMusic = { focusMusicPrefs.edit().remove("uri").apply(); focusMusicUriText = null }
+                            )
+                            MoreDestination.SETTINGS -> SettingsScreen(
+                                preferences = preferences,
+                                appearance = appearancePreferences,
+                                dashboard = dashboard,
+                                sounds = sounds,
+                                notificationsEnabled = notificationEnabled,
+                                exactAlarmsAllowed = exactAlarmsAllowed,
+                                onBack = { popMore() },
+                                onSaveName = { viewModel.savePreferences(preferences.copy(displayName = it)) },
+                                onTheme = { viewModel.setTheme(it) },
+                                onAccent = { viewModel.setAccent(it) },
+                                onDesignStyle = { AppearancePreferencesStore.setDesignStyle(context, it) },
+                                onFontChoice = { AppearancePreferencesStore.setFontChoice(context, it) },
+                                onToggle24HourClock = { viewModel.setUse24HourClock(it) },
+                                onToggleLoudReminders = { viewModel.setLoudReminders(it) },
+                                onSound = { viewModel.selectSound(it) },
+                                onTestSound = { viewModel.sendTestNotification() },
+                                onImportSound = { audioLauncher.launch(arrayOf("audio/*")) },
+                                onRequestNotificationPermission = {
+                                    if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    else openAppNotificationSettings(context)
+                                },
+                                onOpenNotificationSettings = { openAppNotificationSettings(context) },
+                                onOpenExactAlarmSettings = { openExactAlarmSettings(context) },
+                                onDashboardChange = { viewModel.updateDashboard(it) },
+                                onMoveWidget = { key, delta -> viewModel.moveDashboardWidget(key, delta) },
+                                onExportBackup = { exportLauncher.launch("Daymark-backup-v1.json") },
+                                onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/json", "application/octet-stream")) },
+                                onResetData = { viewModel.resetApplicationData() }
+                            )
+                        }
+                      }
                     }
                 }
+              }
             }
         }
 
@@ -728,4 +796,16 @@ private fun openExactAlarmSettings(context: android.content.Context) {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
+}
+
+private fun applyAppNightMode(context: android.content.Context, themeKey: String) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val uiModeManager = context.getSystemService(android.app.UiModeManager::class.java) ?: return
+    val mode = when (themeKey.uppercase()) {
+        "DARK" -> android.app.UiModeManager.MODE_NIGHT_YES
+        "LIGHT" -> android.app.UiModeManager.MODE_NIGHT_NO
+        else -> android.app.UiModeManager.MODE_NIGHT_AUTO
+    }
+    // Re-applying the same value is a no-op, so no configuration change is triggered.
+    uiModeManager.setApplicationNightMode(mode)
 }

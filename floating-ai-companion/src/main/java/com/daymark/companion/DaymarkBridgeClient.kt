@@ -11,14 +11,22 @@ import org.json.JSONObject
 data class CompanionTool(
     val name: String,
     val description: String,
-    val parameters: JSONObject
+    val parameters: JSONObject,
+    /** Human-only tools (confirm/cancel) that must never be offered to a model. */
+    val userOnly: Boolean = false
 )
 
-class DaymarkBridgeClient(context: Context, private val token: String) {
-    private val resolver: ContentResolver = context.contentResolver
-    private val authority = findAuthority(context)
+/** Abstraction over Daymark's tool provider so LLM orchestration can be unit-tested. */
+interface CompanionToolBridge {
+    fun listTools(): List<CompanionTool>
+    fun callTool(name: String, arguments: JSONObject): String
+}
 
-    fun listTools(): List<CompanionTool> {
+class DaymarkBridgeClient(context: Context, private val token: String) : CompanionToolBridge {
+    private val appContext: Context = context.applicationContext
+    private val resolver: ContentResolver = appContext.contentResolver
+
+    override fun listTools(): List<CompanionTool> {
         val result = callProvider(METHOD_LIST_TOOLS, JSONObject())
         if (!result.optBoolean("ok")) {
             throw IOException(result.optString("message", "Daymark rejected tool discovery."))
@@ -33,15 +41,17 @@ class DaymarkBridgeClient(context: Context, private val token: String) {
             CompanionTool(
                 name = name,
                 description = item.optString("description"),
-                parameters = schema
+                parameters = schema,
+                userOnly = item.optBoolean("userOnly", name in USER_ONLY_TOOLS)
             )
         }
     }
 
-    fun callTool(name: String, arguments: JSONObject): String =
+    override fun callTool(name: String, arguments: JSONObject): String =
         callProvider(name, arguments).toString()
 
     private fun callProvider(method: String, arguments: JSONObject): JSONObject {
+        val authority = findAuthority(appContext)
         val extras = Bundle().apply {
             putString(EXTRA_AUTH_TOKEN, token)
         }
@@ -69,6 +79,10 @@ class DaymarkBridgeClient(context: Context, private val token: String) {
         private const val EXTRA_AUTH_TOKEN = "auth_token"
         private const val RESULT_JSON = "result_json"
         private const val METHOD_LIST_TOOLS = "tools/list"
+        const val CONFIRM_ACTION = "confirm_action"
+        const val CANCEL_ACTION = "cancel_action"
+        const val UNDO_LAST_ACTION = "undo_last_action"
+        val USER_ONLY_TOOLS = setOf(CONFIRM_ACTION, CANCEL_ACTION)
         private val PROVIDER_AUTHORITIES = listOf(
             "com.daymark.app.aibridge",
             "com.daymark.app.debug.aibridge"

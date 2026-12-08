@@ -1,5 +1,8 @@
 package com.daymark.app.ui.screens
 
+import com.daymark.app.DaymarkApplication
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -64,8 +68,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import com.daymark.app.data.AiIntegrationConfigStore
+import com.daymark.app.data.AppearancePreferences
 import com.daymark.app.data.DashboardConfigurationEntity
 import com.daymark.app.data.DashboardWidgets
+import com.daymark.app.data.DesignStyle
+import com.daymark.app.data.FontChoice
 import com.daymark.app.data.NotificationSoundEntity
 import com.daymark.app.data.UserPreferencesEntity
 import com.daymark.app.BuildConfig
@@ -80,10 +87,20 @@ import com.daymark.app.ui.components.TinyPill
 
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import com.daymark.app.ui.theme.InterFontFamily
+import com.daymark.app.ui.theme.LocalDaymarkDesign
+import com.daymark.app.ui.theme.Motion
+import com.daymark.app.ui.theme.NewsreaderFontFamily
+import com.daymark.app.ui.theme.FigtreeFontFamily
+import com.daymark.app.ui.theme.PlusJakartaFontFamily
 import com.daymark.app.ui.theme.allAccents
+import com.daymark.app.ui.theme.resolveTypography
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -95,12 +112,13 @@ private data class ModeOption(val id: String, val title: String)
 private val modeOptions = listOf(
     ModeOption("LIGHT", "Light"),
     ModeOption("DARK", "Dark"),
-    ModeOption("SYSTEM", "System default")
+    ModeOption("SYSTEM", "System")
 )
 
 @Composable
 fun SettingsScreen(
     preferences: UserPreferencesEntity,
+    appearance: AppearancePreferences = AppearancePreferences(),
     dashboard: List<DashboardConfigurationEntity>,
     sounds: List<NotificationSoundEntity>,
     notificationsEnabled: Boolean,
@@ -109,6 +127,8 @@ fun SettingsScreen(
     onSaveName: (String) -> Unit,
     onTheme: (String) -> Unit,
     onAccent: (String) -> Unit,
+    onDesignStyle: (DesignStyle) -> Unit = {},
+    onFontChoice: (FontChoice) -> Unit = {},
     onToggle24HourClock: (Boolean) -> Unit,
     onToggleLoudReminders: (Boolean) -> Unit = {},
     onSound: (String) -> Unit,
@@ -131,6 +151,7 @@ fun SettingsScreen(
         ScreenHeader("Settings", "Make Daymark feel like yours", onBack = onBack)
         SettingsContent(
             preferences = preferences,
+            appearance = appearance,
             dashboard = dashboard,
             sounds = sounds,
             notificationsEnabled = notificationsEnabled,
@@ -140,6 +161,8 @@ fun SettingsScreen(
             onSaveName = { onSaveName(displayName.trim()) },
             onTheme = onTheme,
             onAccent = onAccent,
+            onDesignStyle = onDesignStyle,
+            onFontChoice = onFontChoice,
             onToggle24HourClock = onToggle24HourClock,
             onToggleLoudReminders = onToggleLoudReminders,
             onSound = onSound,
@@ -186,6 +209,7 @@ fun SettingsScreen(
 @Composable
 private fun SettingsContent(
     preferences: UserPreferencesEntity,
+    appearance: AppearancePreferences,
     dashboard: List<DashboardConfigurationEntity>,
     sounds: List<NotificationSoundEntity>,
     notificationsEnabled: Boolean,
@@ -195,6 +219,8 @@ private fun SettingsContent(
     onSaveName: () -> Unit,
     onTheme: (String) -> Unit,
     onAccent: (String) -> Unit,
+    onDesignStyle: (DesignStyle) -> Unit,
+    onFontChoice: (FontChoice) -> Unit,
     onToggle24HourClock: (Boolean) -> Unit,
     onToggleLoudReminders: (Boolean) -> Unit,
     onSound: (String) -> Unit,
@@ -212,75 +238,206 @@ private fun SettingsContent(
     val defaultDashboard = DashboardWidgets.defaults
     val widgets = (dashboard.ifEmpty { defaultDashboard }).sortedBy { it.position }
     val builtinSelected = NotificationSoundCatalog.builtIns.any { it.id == preferences.notificationSoundId }
+    val design = LocalDaymarkDesign.current
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 5.dp).padding(bottom = 96.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp).padding(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        SectionHeading("Appearance")
+        SectionHeading("Design & Appearance")
         SoftCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.size(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.11f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                    }
+                    Spacer(Modifier.size(11.dp))
                     Column {
-                        Text("Theme & colors", style = MaterialTheme.typography.titleMedium)
-                        Text("Personalize your appearance and accents.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Visual style & typography", style = MaterialTheme.typography.titleMedium)
+                        Text("Choose a design language, font pairing, mode, and accent.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Text("Mode", style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    modeOptions.forEach { mode ->
-                        FilterChip(
-                            selected = preferences.themeKey == mode.id,
-                            onClick = { onTheme(mode.id) },
-                            label = { Text(mode.title) }
+
+                Spacer(Modifier.height(16.dp))
+                Text("VISUAL STYLE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DesignStyle.entries.forEach { style ->
+                        val isSelected = appearance.designStyle == style
+                        DesignStylePreviewTile(
+                            style = style,
+                            selected = isSelected,
+                            isDark = design.isDark,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onDesignStyle(style) }
                         )
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Text("Accent palette", style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(6.dp))
+
+                Spacer(Modifier.height(16.dp))
+                Text("TYPOGRAPHY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FontChoice.entries.forEach { choice ->
+                        val selected = appearance.fontChoice == choice
+                        val previewFamily = when (choice) {
+                            FontChoice.STYLE_DEFAULT -> resolveTypography(appearance.designStyle, FontChoice.STYLE_DEFAULT).headlineSmall.fontFamily ?: FontFamily.SansSerif
+                            FontChoice.FIGTREE -> FigtreeFontFamily
+                            FontChoice.PLUS_JAKARTA -> PlusJakartaFontFamily
+                            FontChoice.EDITORIAL_SERIF -> NewsreaderFontFamily
+                            FontChoice.INTER_STUDIO -> InterFontFamily
+                            FontChoice.CLASSIC_SYSTEM -> FontFamily.SansSerif
+                        }
+                        val rowBg by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            animationSpec = Motion.fastTween(140),
+                            label = "FontRowBg"
+                        )
+                        Surface(
+                            onClick = { onFontChoice(choice) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = rowBg,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        choice.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        choice.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Aa 12:30",
+                                    fontFamily = previewFamily,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("THEME MODE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        modeOptions.forEach { mode ->
+                            val selected = preferences.themeKey == mode.id
+                            Surface(
+                                onClick = { onTheme(mode.id) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+                            ) {
+                                Text(
+                                    mode.title,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    textAlign = TextAlign.Center,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("ACCENT PALETTE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     allAccents.forEach { opt ->
                         val isSelected = preferences.accentKey == opt.id
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onAccent(opt.id) }
-                                .padding(horizontal = 6.dp, vertical = 6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(opt.previewColor)
-                                    .then(
-                                        if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                        else Modifier
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                opt.name,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        Surface(
+                            onClick = { onAccent(opt.id) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.09f) else Color.Transparent,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                             )
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(opt.previewColor.copy(alpha = 0.18f))
+                                        .border(
+                                            width = if (isSelected) 2.dp else 1.dp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else opt.previewColor.copy(alpha = 0.45f),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(opt.previewColor),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = "Selected",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    opt.name,
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -463,6 +620,7 @@ private fun AgentBridgeSettings() {
     var connectionMessage by rememberSaveable { mutableStateOf("") }
     var testingConnection by remember { mutableStateOf(false) }
     val token = config.mcpBearerToken
+    val toolCount = remember { (context.applicationContext as DaymarkApplication).toolRegistry.definitions().size }
     val endpointHost = if (config.mcpAllowLan) localAddress ?: "<phone-ip>" else "127.0.0.1"
 
     val serverStatusText = when {
@@ -530,6 +688,13 @@ private fun AgentBridgeSettings() {
                     }
                 )
             }
+            if (config.mcpEnabled && config.mcpAllowLan) {
+                Text(
+                    "LAN mode uses plain HTTP: anyone on this network who can see the traffic can read the bearer token. Use it only on a network you trust, or keep it off and connect over USB/adb forwarding.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
 
             OutlinedTextField(
                 value = portText,
@@ -582,7 +747,7 @@ private fun AgentBridgeSettings() {
                     Text(if (serverStatus.state == McpServerState.BIND_ERROR) "Retry server" else "Start server")
                 }
             }
-            if (config.mcpEnabled || config.localLlmEnabled) {
+            if (config.mcpEnabled || config.localLlmEnabled || config.companionAccessEnabled) {
                 OutlinedTextField(
                     value = if (showToken) token else if (token.isEmpty()) "Generated when an integration is enabled" else "************************",
                     onValueChange = {},
@@ -610,7 +775,7 @@ private fun AgentBridgeSettings() {
                 OutlinedButton(
                     onClick = {
                         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Daymark access token", token))
+                        clipboard.setPrimaryClip(sensitiveClip("Daymark access token", token))
                         android.widget.Toast.makeText(
                             context,
                             "Token copied. Paste it into the companion app.",
@@ -626,7 +791,7 @@ private fun AgentBridgeSettings() {
             if (config.mcpEnabled) {
                 Text("Endpoint: http://$endpointHost:${config.mcpPort}/mcp", style = MaterialTheme.typography.bodySmall)
                 Text(
-                    "Tools: add_task, complete_task, list_tasks, add_reminder, get_agenda, search_notes, create_note, list_deadlines, update_goal_progress.",
+                    "${toolCount} tools: read and edit tasks, events, deadlines, notes, goals, projects and courses. Deletes return CONFIRMATION_REQUIRED and only run after confirm_action; your agent should ask you first.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -634,7 +799,7 @@ private fun AgentBridgeSettings() {
                     val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
                     val endpoint = "http://$endpointHost:${config.mcpPort}/mcp"
                     val config = """{"mcpServers":{"daymark":{"url":"$endpoint","headers":{"Authorization":"Bearer $token"}}}}"""
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Daymark MCP config", config))
+                    clipboard.setPrimaryClip(sensitiveClip("Daymark MCP config", config))
                 }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Copy agent connection config") }
             }
             if (statusMessage.isNotBlank()) {
@@ -648,9 +813,25 @@ private fun AgentBridgeSettings() {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("AI tool access", style = MaterialTheme.typography.titleMedium)
+                    Text("Companion app access", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Enables the in-app local assistant and lets a connected companion use Daymark tools. A hosted API may receive your prompts.",
+                        "Lets the Daymark floating companion read and change your planner using the token below. Deletes always need your tap to confirm.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = config.companionAccessEnabled,
+                    onCheckedChange = { enabled ->
+                        AiIntegrationConfigStore.update(context) { it.copy(companionAccessEnabled = enabled) }
+                    }
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("In-app assistant", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Shows Ask AI inside Daymark, using the model below. A hosted API may receive your prompts and planner data.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -690,6 +871,7 @@ private fun AgentBridgeSettings() {
                                 it.copy(llmBaseUrl = llmBaseUrl.trim(), llmModelName = llmModelName.trim())
                             }
                             statusMessage = ""
+                            connectionMessage = "LLM settings saved."
                         } catch (error: Exception) {
                             connectionMessage = error.message ?: "Could not save the local LLM settings."
                         }
@@ -711,14 +893,21 @@ private fun AgentBridgeSettings() {
                         connectionMessage = ""
                         scope.launch {
                             connectionMessage = try {
+                                val targetModel = llmModelName.trim()
                                 val modelIds = withContext(Dispatchers.IO) { fetchLlmModelIds(llmBaseUrl.trim()) }
-                                if (llmModelName.trim() in modelIds) {
-                                    "Connected. Model '${llmModelName.trim()}' is available."
+                                val matched = modelIds.any { it == targetModel || it == "models/$targetModel" }
+                                if (matched) {
+                                    "Connected. Model '$targetModel' is available."
                                 } else {
-                                    "Connected, but model '${llmModelName.trim()}' was not listed. Available models: ${modelIds.joinToString().ifBlank { "none" }}."
+                                    val preview = when {
+                                        modelIds.isEmpty() -> "none"
+                                        modelIds.size <= 8 -> modelIds.joinToString()
+                                        else -> "${modelIds.take(8).joinToString()} (+${modelIds.size - 8} more)"
+                                    }
+                                    "Connected, but model '$targetModel' was not listed. Available models: $preview."
                                 }
                             } catch (_: SocketTimeoutException) {
-                                "Connection timed out after 2 seconds. Check that llama-server is running."
+                                "Connection timed out. Check that the model server is running."
                             } catch (error: IOException) {
                                 error.message ?: "Could not reach the local LLM server."
                             } catch (_: JSONException) {
@@ -770,20 +959,154 @@ private fun fetchLlmModelIds(baseUrl: String): List<String> {
     val connection = endpoint.openConnection() as HttpURLConnection
     try {
         connection.requestMethod = "GET"
-        connection.connectTimeout = 2_000
-        connection.readTimeout = 2_000
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 15_000
         val responseCode = connection.responseCode
+        val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
         if (responseCode !in 200..299) {
-            throw IOException("The local LLM server returned HTTP $responseCode.")
+            val serverMsg = runCatching {
+                val trimmed = response.trim()
+                val json = if (trimmed.startsWith("[")) JSONArray(trimmed).optJSONObject(0) else JSONObject(trimmed)
+                json?.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
+                    ?: json?.optString("detail")?.takeIf(String::isNotBlank)
+            }.getOrNull()
+            throw IOException(serverMsg ?: "The local LLM server returned HTTP $responseCode.")
         }
-        val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val models = JSONObject(response).optJSONArray("data")
-            ?: throw JSONException("The response did not contain a models list.")
+        val trimmed = response.trim()
+        val models = if (trimmed.startsWith("[")) {
+            JSONArray(trimmed)
+        } else {
+            val root = JSONObject(trimmed)
+            root.optJSONArray("data") ?: root.optJSONArray("models")
+                ?: throw JSONException("The response did not contain a models list.")
+        }
         return (0 until models.length()).mapNotNull { index ->
-            models.optJSONObject(index)?.optString("id")?.takeIf(String::isNotBlank)
+            when (val item = models.opt(index)) {
+                is JSONObject -> item.optString("id").ifBlank { item.optString("name") }.takeIf(String::isNotBlank)
+                is String -> item.takeIf(String::isNotBlank)
+                else -> null
+            }
         }
     } finally {
         connection.disconnect()
+    }
+}
+
+@Composable
+private fun DesignStylePreviewTile(
+    style: DesignStyle,
+    selected: Boolean,
+    isDark: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val previewCanvas = when (style) {
+        DesignStyle.CALM_STUDIO -> if (isDark) Color(0xFF15151F) else Color(0xFFF6F6FB)
+        DesignStyle.EDITORIAL_PAPER -> if (isDark) Color(0xFF161513) else Color(0xFFF7F3EB)
+        DesignStyle.CRISP_MINIMAL -> if (isDark) Color(0xFF0F1014) else Color(0xFFF8F9FB)
+    }
+    val previewCard = when (style) {
+        DesignStyle.CALM_STUDIO -> if (isDark) Color(0xFF222230) else Color(0xFFFFFFFF)
+        DesignStyle.EDITORIAL_PAPER -> if (isDark) Color(0xFF211F1B) else Color(0xFFFDFBF7)
+        DesignStyle.CRISP_MINIMAL -> if (isDark) Color(0xFF181920) else Color(0xFFFFFFFF)
+    }
+    val previewOutline = when (style) {
+        DesignStyle.CALM_STUDIO -> if (isDark) Color(0xFF39394D) else Color(0xFFE3E2ED)
+        DesignStyle.EDITORIAL_PAPER -> if (isDark) Color(0xFF3E3A33) else Color(0xFFDCD3C4)
+        DesignStyle.CRISP_MINIMAL -> if (isDark) Color(0xFF303340) else Color(0xFFDFE3EA)
+    }
+    val previewInk = if (isDark) Color(0xFFF3EFE6) else Color(0xFF1F1D1A)
+    val previewFont = when (style) {
+        DesignStyle.CALM_STUDIO -> FigtreeFontFamily
+        DesignStyle.EDITORIAL_PAPER -> NewsreaderFontFamily
+        DesignStyle.CRISP_MINIMAL -> InterFontFamily
+    }
+    val miniCorner = when (style) {
+        DesignStyle.CALM_STUDIO -> 10.dp
+        DesignStyle.EDITORIAL_PAPER -> 8.dp
+        DesignStyle.CRISP_MINIMAL -> 5.dp
+    }
+
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) accentColor.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) accentColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(previewCanvas)
+                    .border(1.dp, previewOutline, RoundedCornerShape(10.dp))
+                    .padding(6.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(miniCorner))
+                        .background(previewCard)
+                        .then(
+                            if (style != DesignStyle.CALM_STUDIO) Modifier.border(1.dp, previewOutline, RoundedCornerShape(miniCorner))
+                            else Modifier
+                        )
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Aa",
+                        fontFamily = previewFont,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = previewInk
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 16.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = 12.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(previewOutline)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(7.dp))
+            Text(
+                style.title,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) accentColor else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                when (style) {
+                    DesignStyle.CALM_STUDIO -> "Soft & calm"
+                    DesignStyle.EDITORIAL_PAPER -> "Warm paper"
+                    DesignStyle.CRISP_MINIMAL -> "Minimal grid"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -810,3 +1133,11 @@ private fun widgetLabel(key: String): String = when (key) {
     DashboardWidgets.INSIGHTS -> "Execution insights"
     else -> key.lowercase().replace('_', ' ').replaceFirstChar { it.titlecase() }
 }
+
+/** Marks the clip sensitive so Android 13+ hides it from the clipboard preview and keyboard suggestions. */
+private fun sensitiveClip(label: String, text: String): ClipData =
+    ClipData.newPlainText(label, text).apply {
+        description.extras = android.os.PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+    }

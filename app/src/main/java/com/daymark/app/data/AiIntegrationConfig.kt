@@ -17,6 +17,8 @@ data class AiIntegrationConfig(
     val mcpPort: Int = DEFAULT_MCP_PORT,
     val mcpBearerToken: String = "",
     val localLlmEnabled: Boolean = false,
+    /** Lets the separate companion app use Daymark's tools through the bridge provider. */
+    val companionAccessEnabled: Boolean = false,
     val llmBaseUrl: String = DEFAULT_LLM_BASE_URL,
     val llmModelName: String = DEFAULT_LLM_MODEL
 ) {
@@ -35,6 +37,7 @@ object AiIntegrationConfigStore {
     private const val KEY_MCP_PORT = "mcp_port"
     private const val KEY_MCP_TOKEN = "mcp_bearer_token"
     private const val KEY_LLM_ENABLED = "local_llm_enabled"
+    private const val KEY_COMPANION_ENABLED = "companion_access_enabled"
     private const val KEY_LLM_BASE_URL = "llm_base_url"
     private const val KEY_LLM_MODEL = "llm_model_name"
 
@@ -80,7 +83,8 @@ object AiIntegrationConfigStore {
                 "Use HTTPS or a loopback HTTP URL for the local LLM."
             }
             require(updated.llmModelName.isNotBlank()) { "LLM model name cannot be empty." }
-            val withToken = if ((updated.mcpEnabled || updated.localLlmEnabled) && updated.mcpBearerToken.isBlank()) {
+            val needsToken = updated.mcpEnabled || updated.localLlmEnabled || updated.companionAccessEnabled
+            val withToken = if (needsToken && updated.mcpBearerToken.isBlank()) {
                 updated.copy(mcpBearerToken = generateToken())
             } else {
                 updated
@@ -92,6 +96,7 @@ object AiIntegrationConfigStore {
                 .putInt(KEY_MCP_PORT, withToken.mcpPort)
                 .putString(KEY_MCP_TOKEN, withToken.mcpBearerToken)
                 .putBoolean(KEY_LLM_ENABLED, withToken.localLlmEnabled)
+                .putBoolean(KEY_COMPANION_ENABLED, withToken.companionAccessEnabled)
                 .putString(KEY_LLM_BASE_URL, withToken.llmBaseUrl)
                 .putString(KEY_LLM_MODEL, withToken.llmModelName)
                 .apply()
@@ -148,6 +153,10 @@ object AiIntegrationConfigStore {
                     .putBoolean(KEY_MIGRATION_COMPLETE, true)
                     .apply()
             }
+            if (!prefs.contains(KEY_COMPANION_ENABLED)) {
+                // Companion access used to ride on the in-app assistant toggle; keep existing setups working.
+                prefs.edit().putBoolean(KEY_COMPANION_ENABLED, prefs.getBoolean(KEY_LLM_ENABLED, false)).apply()
+            }
             preferences = prefs
             mutableConfig.value = readConfig(prefs)
             prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
@@ -161,6 +170,7 @@ object AiIntegrationConfigStore {
         mcpPort = prefs.getInt(KEY_MCP_PORT, AiIntegrationConfig.DEFAULT_MCP_PORT),
         mcpBearerToken = prefs.getString(KEY_MCP_TOKEN, "").orEmpty(),
         localLlmEnabled = prefs.getBoolean(KEY_LLM_ENABLED, false),
+        companionAccessEnabled = prefs.getBoolean(KEY_COMPANION_ENABLED, false),
         llmBaseUrl = prefs.getString(KEY_LLM_BASE_URL, AiIntegrationConfig.DEFAULT_LLM_BASE_URL).orEmpty(),
         llmModelName = prefs.getString(KEY_LLM_MODEL, AiIntegrationConfig.DEFAULT_LLM_MODEL).orEmpty()
     )

@@ -2,6 +2,7 @@ package com.daymark.app
 
 import android.app.Application
 import android.util.Log
+import com.daymark.app.ai.tools.DaymarkToolRegistry
 import com.daymark.app.data.DaymarkDatabase
 import com.daymark.app.data.DaymarkRepository
 import com.daymark.app.notifications.NotificationChannels
@@ -15,9 +16,9 @@ import kotlinx.coroutines.launch
 class DaymarkApplication : Application() {
     val database: DaymarkDatabase by lazy { DaymarkDatabase.getInstance(this) }
     val repository: DaymarkRepository by lazy { DaymarkRepository(database) }
-    val assistantProvider: com.daymark.app.domain.assistant.AssistantProvider by lazy {
-        com.daymark.app.domain.assistant.NoopAssistantProvider
-    }
+
+    /** Single shared instance: confirmations, undo, and duplicate suppression depend on it. */
+    val toolRegistry: DaymarkToolRegistry by lazy { DaymarkToolRegistry(this) }
 
     override fun onCreate() {
         super.onCreate()

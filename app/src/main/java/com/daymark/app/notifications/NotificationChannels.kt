@@ -37,7 +37,6 @@ object NotificationChannels {
     const val TEST_NOTIFICATION_ID = 740_001
 
     fun ensureBaseChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannelGroup(
             android.app.NotificationChannelGroup(GROUP_ID, context.getString(R.string.notification_group_name))
@@ -65,7 +64,6 @@ object NotificationChannels {
 
     /** A new channel is created for each sound choice and loudness mode because Android treats channel settings as user-owned. */
     fun ensureChannel(context: Context, soundId: String, importedUri: Uri? = null, loud: Boolean = true): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return channelIdFor(soundId, loud)
         val channelId = channelIdFor(soundId, loud)
         val manager = context.getSystemService(NotificationManager::class.java) ?: return channelId
         if (manager.getNotificationChannel(channelId) != null) return channelId

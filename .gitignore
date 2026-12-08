@@ -1,42 +1,46 @@
-# Built application files
+# Built application & binary outputs
 *.apk
 *.aab
 *.ap_
 *.dex
-
-# Java/Kotlin class files
 *.class
 
-# Generated files
+# Gradle, Kotlin & Android build caches
 bin/
 gen/
 out/
 build/
-app/build/
+**/build/
 .gradle/
+.kotlin/
+.android/
+.cxx/
 buildOutput/
+captures/
+*.hprof
+*.log
 
-# Local configuration file (contains local Android SDK path)
+# Local environment & signing credentials (NEVER commit)
 local.properties
-
-# Signing / Keystore credentials (NEVER commit to public repositories)
 *.jks
 *.keystore
 daymark-release.jks
+*.env
+local.env
+secrets.*
 
-# Android Studio / IntelliJ IDEA
+# IDEs & AI agent local state
 *.iml
 .idea/
-.idea/caches/
-.idea/libraries/
-.idea/modules.xml
-.idea/workspace.xml
+.claude/
+.navigation/
 
-# Kotlin / Android compiler cache
-.kotlin/
-.android/
+# Local media / scratch assets
+yt-short/
+*.mp4
+*.mov
 
-# OS-specific files
+# OS files
 .DS_Store
 Thumbs.db
 Desktop.ini

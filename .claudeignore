@@ -1,0 +1,63 @@
+# Reduce AI indexing & context token usage for Daymark
+# High-signal guides kept visible: context.md, CLAUDE.md, README.md
+
+# Build outputs, caches, and tool directories
+**/build/
+.gradle/
+.kotlin/
+.android/
+.cxx/
+.git/
+.idea/
+.claude/
+buildOutput/
+captures/
+out/
+bin/
+gen/
+
+# Secrets, local env, and keystores
+local.properties
+*.jks
+*.keystore
+*.env
+local.env
+secrets.*
+
+# Packaged binaries & promo media
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jar
+*.mp4
+*.mov
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.ico
+yt-short/
+
+# Bundled audio & variable font binaries
+app/src/main/res/raw/
+**/res/font/
+*.wav
+*.ttf
+*.otf
+
+# Auto-generated Room schema snapshots & Gradle wrapper boilerplate
+app/schemas/
+gradle/wrapper/
+gradlew
+gradlew.bat
+
+# Verbose historical docs, HTML scratch & license boilerplate
+changes.md
+logo-preview.html
+LICENSE
+*.hprof
+*.log
+.DS_Store
+Thumbs.db

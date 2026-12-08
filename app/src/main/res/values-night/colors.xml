@@ -1,5 +1,4 @@
 <resources>
-    <color name="splash_background">#15151F</color>
-    <color name="brand_violet">#A99BFF</color>
-    <color name="brand_white">#FFFFFFFF</color>
+    <color name="splash_background">#161513</color>
+    <color name="brand_violet">#B1A7FF</color>
 </resources>

@@ -67,6 +67,9 @@ class DaymarkDatabaseTest {
             recurrenceOccurrenceLimit = 3,
             reminderOffsets = setOf(0, 30)
         )
+        database.reminderDao().forOwner(DaymarkRepository.OWNER_TASK, task.id).forEach { reminder ->
+            database.reminderDao().upsert(reminder.copy(lastDeliveredAtMillis = 1234L, snoozedUntilMillis = 5678L))
+        }
 
         repository.completeTask(task.id)
         val series = database.taskDao().getSeries(task.id)
@@ -74,6 +77,9 @@ class DaymarkDatabaseTest {
         val next = series.single { it.recurrenceGenerated }
         assertEquals(start.plusDays(1).toEpochDay(), next.dueEpochDay)
         assertEquals(setOf(0, 30), repository.reminderOffsets(DaymarkRepository.OWNER_TASK, next.id))
+        assertTrue(database.reminderDao().forOwner(DaymarkRepository.OWNER_TASK, next.id).all {
+            it.lastDeliveredAtMillis == null && it.snoozedUntilMillis == null
+        })
 
         repository.completeTask(task.id)
         assertEquals(2, database.taskDao().getSeries(task.id).size)
@@ -213,13 +219,14 @@ class DaymarkDatabaseTest {
     @Test fun migrate1To2AddsAccentKey() {
         val dbName = "migration-test"
         helper.createDatabase(dbName, 1).apply {
-            execSQL("INSERT INTO user_preferences (id, displayName, themeKey, use24HourClock, notificationSoundKey, soundVolume, vibrationEnabled, firstDayOfWeek) VALUES ('singleton', 'Alex', 'SYSTEM', 0, 'DEFAULT', 1.0, 1, 1)")
+            // Columns must match schemas/.../1.json exactly.
+            execSQL("INSERT INTO user_preferences (id, displayName, themeKey, notificationSoundId, use24HourClock, weekStartsOn, notificationsExplained, updatedAtMillis) VALUES (1, 'Alex', 'SYSTEM', 'DEFAULT', 0, 1, 1, 0)")
             close()
         }
 
         val dbV2 = helper.runMigrationsAndValidate(dbName, 2, true, DaymarkDatabase.MIGRATION_1_2)
-        val cursor = dbV2.query("SELECT accentKey, loudReminders FROM user_preferences WHERE id = 'singleton'")
-        cursor.moveToFirst()
+        val cursor = dbV2.query("SELECT accentKey, loudReminders FROM user_preferences WHERE id = 1")
+        assertTrue(cursor.moveToFirst())
         val accentKey = cursor.getString(0)
         val loudReminders = cursor.getInt(1)
         assertEquals("LIGHT", accentKey)

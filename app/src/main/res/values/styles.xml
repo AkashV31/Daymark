@@ -11,7 +11,7 @@
     </style>
     <style name="Theme.Daymark.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_daymark_mark</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_daymark_splash</item>
         <item name="windowSplashScreenAnimationDuration">180</item>
         <item name="postSplashScreenTheme">@style/Theme.Daymark</item>
     </style>

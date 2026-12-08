@@ -38,7 +38,6 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         DaymarkRepository.OWNER_TASK -> app.repository.completeTask(ownerId)
                         DaymarkRepository.OWNER_DEADLINE -> app.repository.completeDeadline(ownerId)
                     }
-                    ACTION_DISMISS -> Unit
                 }
                 NotificationManagerCompat.from(context).cancel(key.hashCode())
                 ReminderScheduler(context).rescheduleAll()
@@ -55,7 +54,6 @@ class NotificationActionReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_DONE = "com.daymark.app.action.DONE"
         const val ACTION_SNOOZE = "com.daymark.app.action.SNOOZE"
-        const val ACTION_DISMISS = "com.daymark.app.action.DISMISS"
         private const val SNOOZE_MILLIS = 10 * 60 * 1000L
         private const val TAG = "NotificationAction"
     }

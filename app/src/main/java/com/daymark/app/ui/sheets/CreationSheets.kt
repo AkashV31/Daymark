@@ -1,8 +1,12 @@
 package com.daymark.app.ui.sheets
 
 import android.app.TimePickerDialog
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,8 +35,6 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.WorkOutline
@@ -58,6 +59,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,7 +70,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +91,7 @@ import com.daymark.app.ui.formatTime
 import com.daymark.app.ui.components.PrimaryAction
 import com.daymark.app.ui.components.SoftCard
 import com.daymark.app.ui.components.TinyPill
+import com.daymark.app.ui.theme.Motion
 import com.daymark.app.domain.RecurrenceEngine
 import com.daymark.app.domain.QuickCaptureParser
 import java.time.DayOfWeek
@@ -182,11 +186,11 @@ internal fun TaskEditorSheet(
     var dueMinute by rememberSaveable(existing?.id) { mutableStateOf(existing?.dueMinuteOfDay ?: if (forceReminder) 9 * 60 else null) }
     var priority by rememberSaveable(existing?.id) { mutableStateOf(existing?.priority ?: "NORMAL") }
     var frequency by rememberSaveable(existing?.id) { mutableStateOf(RecurrenceEngine.NONE) }
-    var interval by rememberSaveable(existing?.id) { mutableStateOf(1) }
-    var weekdaysMask by rememberSaveable(existing?.id) { mutableStateOf(0) }
+    var interval by rememberSaveable(existing?.id) { mutableIntStateOf(1) }
+    var weekdaysMask by rememberSaveable(existing?.id) { mutableIntStateOf(0) }
     var endType by rememberSaveable(existing?.id) { mutableStateOf("NEVER") }
     var endDay by rememberSaveable(existing?.id) { mutableStateOf<Long?>(null) }
-    var occurrenceLimit by rememberSaveable(existing?.id) { mutableStateOf(10) }
+    var occurrenceLimit by rememberSaveable(existing?.id) { mutableIntStateOf(10) }
     var editScope by rememberSaveable(existing?.id) { mutableStateOf("THIS_OCCURRENCE") }
     var duration by rememberSaveable(existing?.id) { mutableStateOf(existing?.estimatedDurationMinutes?.toString().orEmpty()) }
     var notes by rememberSaveable(existing?.id) { mutableStateOf(existing?.notes.orEmpty()) }
@@ -335,32 +339,38 @@ internal fun TaskEditorSheet(
                         RecurrenceEngine.CUSTOM to "Custom"
                     ).forEach { (id, label) -> FilterChip(selected = frequency == id, onClick = { frequency = id }, label = { Text(label) }) }
                 }
-                if (frequency !in setOf(RecurrenceEngine.NONE, RecurrenceEngine.WEEKDAYS)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Every", style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.width(7.dp))
-                        TextButton(onClick = { interval = (interval - 1).coerceAtLeast(1) }) { Text("−") }
-                        Text(interval.toString(), style = MaterialTheme.typography.titleSmall)
-                        TextButton(onClick = { interval = (interval + 1).coerceAtMost(99) }) { Text("+") }
-                        Text(if (frequency == RecurrenceEngine.DAILY) "days" else if (frequency == RecurrenceEngine.MONTHLY) "months" else "weeks", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                if (frequency == RecurrenceEngine.WEEKLY || frequency == RecurrenceEngine.CUSTOM) {
-                    WeekdaySelector(weekdaysMask, { weekdaysMask = it })
-                }
-                if (frequency != RecurrenceEngine.NONE) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        FilterChip(selected = endType == "NEVER", onClick = { endType = "NEVER"; endDay = null }, label = { Text("Never ends") })
-                        FilterChip(selected = endType == "DATE", onClick = { endType = "DATE" }, label = { Text("On date") })
-                        FilterChip(selected = endType == "COUNT", onClick = { endType = "COUNT" }, label = { Text("After count") })
-                    }
-                    if (endType == "DATE") DateChooser(endDay, { endDay = it }, "Repeat until", Modifier.fillMaxWidth())
-                    if (endType == "COUNT") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Occurrences", style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { occurrenceLimit = (occurrenceLimit - 1).coerceAtLeast(1) }) { Text("−") }
-                            Text(occurrenceLimit.toString(), style = MaterialTheme.typography.titleSmall)
-                            TextButton(onClick = { occurrenceLimit = (occurrenceLimit + 1).coerceAtMost(999) }) { Text("+") }
+                AnimatedVisibility(
+                    visible = frequency != RecurrenceEngine.NONE,
+                    enter = expandVertically(Motion.standardTween()) + fadeIn(Motion.fastTween()),
+                    exit = shrinkVertically(Motion.fastTween()) + fadeOut(Motion.fastTween())
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        if (frequency != RecurrenceEngine.WEEKDAYS) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Every", style = MaterialTheme.typography.bodySmall)
+                                Spacer(Modifier.width(7.dp))
+                                TextButton(onClick = { interval = (interval - 1).coerceAtLeast(1) }) { Text("−") }
+                                Text(interval.toString(), style = MaterialTheme.typography.titleSmall)
+                                TextButton(onClick = { interval = (interval + 1).coerceAtMost(99) }) { Text("+") }
+                                Text(if (frequency == RecurrenceEngine.DAILY) "days" else if (frequency == RecurrenceEngine.MONTHLY) "months" else "weeks", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (frequency == RecurrenceEngine.WEEKLY || frequency == RecurrenceEngine.CUSTOM) {
+                            WeekdaySelector(weekdaysMask, { weekdaysMask = it })
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            FilterChip(selected = endType == "NEVER", onClick = { endType = "NEVER"; endDay = null }, label = { Text("Never ends") })
+                            FilterChip(selected = endType == "DATE", onClick = { endType = "DATE" }, label = { Text("On date") })
+                            FilterChip(selected = endType == "COUNT", onClick = { endType = "COUNT" }, label = { Text("After count") })
+                        }
+                        if (endType == "DATE") DateChooser(endDay, { endDay = it }, "Repeat until", Modifier.fillMaxWidth())
+                        if (endType == "COUNT") {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Occurrences", style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { occurrenceLimit = (occurrenceLimit - 1).coerceAtLeast(1) }) { Text("−") }
+                                Text(occurrenceLimit.toString(), style = MaterialTheme.typography.titleSmall)
+                                TextButton(onClick = { occurrenceLimit = (occurrenceLimit + 1).coerceAtMost(999) }) { Text("+") }
+                            }
                         }
                     }
                 }
@@ -468,8 +478,8 @@ internal fun EventEditorSheet(
     var title by rememberSaveable(existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
     var description by rememberSaveable(existing?.id) { mutableStateOf(existing?.description.orEmpty()) }
     var category by rememberSaveable(existing?.id) { mutableStateOf(existing?.category.orEmpty()) }
-    var day by rememberSaveable(existing?.id) { mutableStateOf(existing?.startEpochDay ?: LocalDate.now().toEpochDay()) }
-    var minute by rememberSaveable(existing?.id) { mutableStateOf(existing?.startMinuteOfDay ?: 10 * 60) }
+    var day by rememberSaveable(existing?.id) { mutableLongStateOf(existing?.startEpochDay ?: LocalDate.now().toEpochDay()) }
+    var minute by rememberSaveable(existing?.id) { mutableIntStateOf(existing?.startMinuteOfDay ?: 10 * 60) }
     var allDay by rememberSaveable(existing?.id) { mutableStateOf(existing?.isAllDay ?: false) }
     var reminders by remember(existing?.id) { mutableStateOf(emptySet<Int>()) }
     var loaded by remember(existing?.id) { mutableStateOf(existing == null) }
@@ -534,8 +544,8 @@ internal fun DeadlineEditorSheet(
     var title by rememberSaveable(existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
     var description by rememberSaveable(existing?.id) { mutableStateOf(existing?.description.orEmpty()) }
     var category by rememberSaveable(existing?.id) { mutableStateOf(existing?.category.orEmpty()) }
-    var day by rememberSaveable(existing?.id) { mutableStateOf(existing?.dueEpochDay ?: LocalDate.now().toEpochDay()) }
-    var minute by rememberSaveable(existing?.id) { mutableStateOf(existing?.dueMinuteOfDay ?: 23 * 60 + 59) }
+    var day by rememberSaveable(existing?.id) { mutableLongStateOf(existing?.dueEpochDay ?: LocalDate.now().toEpochDay()) }
+    var minute by rememberSaveable(existing?.id) { mutableIntStateOf(existing?.dueMinuteOfDay ?: 23 * 60 + 59) }
     var reminders by remember(existing?.id) { mutableStateOf(emptySet<Int>()) }
     var loaded by remember(existing?.id) { mutableStateOf(existing == null) }
     var validation by remember { mutableStateOf<String?>(null) }
@@ -638,7 +648,7 @@ internal fun GoalEditorSheet(
     var title by rememberSaveable(existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
     var description by rememberSaveable(existing?.id) { mutableStateOf(existing?.description.orEmpty()) }
     var target by rememberSaveable(existing?.id) { mutableStateOf(existing?.targetEpochDay) }
-    var progress by rememberSaveable(existing?.id) { mutableStateOf((existing?.progress ?: 0).toFloat()) }
+    var progress by rememberSaveable(existing?.id) { mutableFloatStateOf((existing?.progress ?: 0).toFloat()) }
     var validation by remember { mutableStateOf<String?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, dragHandle = { BottomSheetDefaults.DragHandle() }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp).padding(bottom = 25.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -810,7 +820,7 @@ internal fun CourseEditorSheet(
     var category by rememberSaveable(existing?.id) { mutableStateOf(existing?.category.orEmpty()) }
     var target by rememberSaveable(existing?.id) { mutableStateOf(existing?.targetEpochDay) }
     var url by rememberSaveable(existing?.id) { mutableStateOf(existing?.referenceUrl.orEmpty()) }
-    var progress by rememberSaveable(existing?.id) { mutableStateOf((existing?.progress ?: 0).toFloat()) }
+    var progress by rememberSaveable(existing?.id) { mutableFloatStateOf((existing?.progress ?: 0).toFloat()) }
     var modules by remember(existing?.id) { mutableStateOf<List<CourseModuleEntity>>(emptyList()) }
     var newModuleTitle by rememberSaveable(existing?.id) { mutableStateOf("") }
     var validation by remember { mutableStateOf<String?>(null) }
@@ -1076,7 +1086,11 @@ internal fun QuickCaptureSheet(
                 shape = RoundedCornerShape(16.dp)
             )
 
-            if (parsed.title.isNotBlank()) {
+            AnimatedVisibility(
+                visible = parsed.title.isNotBlank(),
+                enter = expandVertically(Motion.standardTween()) + fadeIn(Motion.fastTween()),
+                exit = shrinkVertically(Motion.fastTween()) + fadeOut(Motion.fastTween())
+            ) {
                 SoftCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("PREVIEW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.sp)

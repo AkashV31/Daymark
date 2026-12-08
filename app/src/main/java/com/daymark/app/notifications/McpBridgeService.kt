@@ -28,8 +28,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONException
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -40,6 +38,7 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.util.concurrent.Semaphore
 
 enum class McpServerState {
     STOPPED,
@@ -58,7 +57,11 @@ data class McpServerStatus(
 class McpBridgeService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val configurationMutex = Mutex()
-    private val requestHandler by lazy { McpRequestHandler(application as DaymarkApplication) }
+    private val requestHandler by lazy {
+        val registry = (application as DaymarkApplication).toolRegistry
+        McpRequestHandler(registry::definitions, registry::execute)
+    }
+    private val connectionSlots = Semaphore(MAX_CONCURRENT_CONNECTIONS)
     @Volatile private var server: ServerSocket? = null
     private var serverJob: Job? = null
     private var boundConfiguration: BindingConfiguration? = null
@@ -144,7 +147,18 @@ class McpBridgeService : Service() {
             )
             while (coroutineContext.isActive && !socket.isClosed) {
                 val client = socket.accept()
-                scope.launch { handle(client) }
+                if (!connectionSlots.tryAcquire()) {
+                    // Too many concurrent clients: refuse fast instead of queueing unbounded work.
+                    runCatching { client.close() }
+                    continue
+                }
+                scope.launch {
+                    try {
+                        handle(client)
+                    } finally {
+                        connectionSlots.release()
+                    }
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -200,55 +214,40 @@ class McpBridgeService : Service() {
                     if (count < 0) break
                     read += count
                 }
-                val path = requestLine.split(' ').getOrNull(1)
+                val method = requestLine.substringBefore(' ').uppercase()
+                val path = requestLine.split(' ').getOrNull(1)?.substringBefore('?')
                 val authorization = headers["authorization"]?.takeIf {
                     it.startsWith("Bearer ", ignoreCase = true)
                 }?.substringAfter(' ')
-                val (status, response) = when {
-                    path != "/mcp" -> 404 to "Not found"
-                    !AiIntegrationConfigStore.tokenMatches(this, authorization.orEmpty()) -> 401 to "Unauthorized"
-                    requestLine.startsWith("OPTIONS") -> 204 to ""
-                    !requestLine.startsWith("POST") -> 405 to "Method not allowed"
-                    invalidLength -> 400 to "Invalid content length"
-                    tooLarge -> 413 to "Request body is too large"
-                    read != length -> 400 to "Incomplete request body"
-                    else -> {
-                        val json = try {
-                            JSONObject(String(body, Charsets.UTF_8))
-                        } catch (_: JSONException) {
-                            null
-                        }
-                        if (json == null) {
-                            400 to "Invalid MCP request"
-                        } else {
-                            val handled = try {
-                                requestHandler.handle(json)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                Log.e(TAG, "Could not process MCP request.", error)
-                                McpResponse(500, "Internal server error")
-                            }
-                            handled.status to handled.body
-                        }
+                val origin = headers["origin"]
+                val response: McpResponse = when {
+                    path != "/mcp" -> httpError(404, "Not found.")
+                    // Browsers must not reach this server from web pages (DNS-rebinding defence).
+                    origin != null && !isAllowedOrigin(origin) -> httpError(403, "Origin not allowed.")
+                    method == "OPTIONS" -> McpResponse(204, "", mapOf("Allow" to "POST, OPTIONS"))
+                    !AiIntegrationConfigStore.tokenMatches(this, authorization.orEmpty()) ->
+                        httpError(401, "Missing or invalid bearer token.", mapOf("WWW-Authenticate" to "Bearer"))
+                    method != "POST" -> httpError(405, "Use POST.", mapOf("Allow" to "POST, OPTIONS"))
+                    invalidLength -> httpError(400, "Invalid Content-Length.")
+                    tooLarge -> httpError(413, "Request body is too large.")
+                    read != length -> httpError(400, "Incomplete request body.")
+                    else -> try {
+                        requestHandler.handle(String(body, Charsets.UTF_8))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Log.e(TAG, "Could not process MCP request.", error)
+                        McpRequestHandler.error(null, INTERNAL_ERROR, "Internal server error.", 500)
                     }
                 }
-                val bytes = response.toByteArray(Charsets.UTF_8)
-                val reason = when (status) {
-                    200 -> "OK"
-                    202 -> "Accepted"
-                    204 -> "No Content"
-                    400 -> "Bad Request"
-                    401 -> "Unauthorized"
-                    404 -> "Not Found"
-                    405 -> "Method Not Allowed"
-                    413 -> "Payload Too Large"
-                    else -> "Internal Server Error"
-                }
+                val bytes = response.body.toByteArray(Charsets.UTF_8)
+                val reason = REASONS[response.status] ?: "Internal Server Error"
+                val extraHeaders = response.headers.entries.joinToString("") { (name, value) -> "$name: $value$CRLF" }
+                val contentType = if (bytes.isEmpty()) "" else "Content-Type: application/json$CRLF"
                 val output = peer.getOutputStream()
                 output.write(
-                    "HTTP/1.1 $status $reason\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
-                        .toByteArray()
+                    ("HTTP/1.1 ${response.status} $reason$CRLF$contentType$extraHeaders" +
+                        "Content-Length: ${bytes.size}${CRLF}Connection: close$CRLF$CRLF").toByteArray()
                 )
                 output.write(bytes)
                 output.flush()
@@ -256,6 +255,16 @@ class McpBridgeService : Service() {
         } catch (error: IOException) {
             Log.w(TAG, "Closed an incomplete MCP HTTP connection.", error)
         }
+    }
+
+    private fun httpError(status: Int, message: String, headers: Map<String, String> = emptyMap()): McpResponse =
+        McpRequestHandler.error(null, if (status == 401) UNAUTHORIZED_ERROR else INVALID_REQUEST_ERROR, message, status)
+            .copy(headers = headers)
+
+    private fun isAllowedOrigin(origin: String): Boolean {
+        val host = runCatching { java.net.URI(origin).host }.getOrNull()?.lowercase()?.removeSurrounding("[", "]")
+            ?: return false
+        return host == "localhost" || host == "127.0.0.1" || host == "::1"
     }
 
     private fun readHttpLine(input: InputStream): String? {
@@ -295,6 +304,16 @@ class McpBridgeService : Service() {
         private const val ANY_ADDRESS = "0.0.0.0"
         private const val LOOPBACK_ADDRESS = "127.0.0.1"
         private const val MAX_BODY = 1_000_000
+        private const val MAX_CONCURRENT_CONNECTIONS = 8
+        private const val CRLF = "\r\n"
+        private const val INTERNAL_ERROR = -32603
+        private const val INVALID_REQUEST_ERROR = -32600
+        private const val UNAUTHORIZED_ERROR = -32001
+        private val REASONS = mapOf(
+            200 to "OK", 202 to "Accepted", 204 to "No Content", 400 to "Bad Request",
+            401 to "Unauthorized", 403 to "Forbidden", 404 to "Not Found",
+            405 to "Method Not Allowed", 413 to "Payload Too Large"
+        )
         private const val MAX_HEADER_BYTES = 16_384
         private const val MAX_HEADER_LINE_BYTES = 8_192
         private const val NEW_LINE_BYTE = 10
@@ -305,12 +324,6 @@ class McpBridgeService : Service() {
 
         private val mutableServerStatus = kotlinx.coroutines.flow.MutableStateFlow(McpServerStatus())
         val serverStatus: StateFlow<McpServerStatus> = mutableServerStatus.asStateFlow()
-
-        fun isEnabled(context: Context): Boolean =
-            AiIntegrationConfigStore.snapshot(context).mcpEnabled
-
-        fun token(context: Context): String =
-            AiIntegrationConfigStore.snapshot(context).mcpBearerToken
 
         fun localAddress(): String? = runCatching {
             NetworkInterface.getNetworkInterfaces().toList()

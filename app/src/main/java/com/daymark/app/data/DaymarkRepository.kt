@@ -402,6 +402,8 @@ class DaymarkRepository(private val database: DaymarkDatabase) {
                                 reminder.copy(
                                     id = reminderId(OWNER_TASK, nextId, reminder.offsetMinutes),
                                     ownerId = nextId,
+                                    snoozedUntilMillis = null,
+                                    lastDeliveredAtMillis = null,
                                     createdAtMillis = completedAtMillis
                                 )
                             )
@@ -477,6 +479,8 @@ class DaymarkRepository(private val database: DaymarkDatabase) {
                                         id = reminderId(OWNER_TASK, nextId, reminder.offsetMinutes),
                                         ownerType = OWNER_TASK,
                                         ownerId = nextId,
+                                        snoozedUntilMillis = null,
+                                        lastDeliveredAtMillis = null,
                                         zoneId = ZoneId.systemDefault().id,
                                         createdAtMillis = now
                                     )
@@ -674,73 +678,20 @@ class DaymarkRepository(private val database: DaymarkDatabase) {
         }
     }
 
-    fun observeSubtasks(taskId: String): Flow<List<SubTaskEntity>> = database.subTaskDao().observeForTask(taskId)
     suspend fun getSubtasks(taskId: String): List<SubTaskEntity> = database.subTaskDao().getForTask(taskId)
-    suspend fun saveSubtask(subtask: SubTaskEntity) = database.subTaskDao().upsert(subtask)
-    suspend fun toggleSubtask(id: String, completed: Boolean) {
-        val item = database.subTaskDao().get(id) ?: return
-        database.subTaskDao().upsert(
-            item.copy(
-                isCompleted = completed,
-                completedAtMillis = if (completed) System.currentTimeMillis() else null
+
+    /** Replaces a task's checklist without touching the task row, its recurrence, or reminders. */
+    suspend fun saveSubtasks(taskId: String, subtasks: List<SubTaskEntity>) = database.withTransaction {
+        requireNotNull(database.taskDao().get(taskId)) { "That task no longer exists." }
+        database.subTaskDao().deleteForTask(taskId)
+        if (subtasks.isNotEmpty()) {
+            database.subTaskDao().upsertAll(
+                subtasks.mapIndexed { index, subtask -> subtask.copy(taskId = taskId, sortOrder = index) }
             )
-        )
-    }
-    suspend fun deleteSubtask(id: String) = database.subTaskDao().delete(id)
-    suspend fun saveSubtasksForTask(taskId: String, subtasks: List<SubTaskEntity>) {
-        database.withTransaction {
-            database.subTaskDao().deleteForTask(taskId)
-            database.subTaskDao().upsertAll(subtasks)
         }
     }
-
-    fun observeCourseModules(courseId: String): Flow<List<CourseModuleEntity>> = database.courseModuleDao().observeForCourse(courseId)
     suspend fun getCourseModules(courseId: String): List<CourseModuleEntity> = database.courseModuleDao().getForCourse(courseId)
-    suspend fun saveCourseModule(module: CourseModuleEntity) = database.courseModuleDao().upsert(module)
-    suspend fun saveCourseModulesForCourse(courseId: String, modules: List<CourseModuleEntity>) {
-        database.withTransaction {
-            database.courseModuleDao().deleteForCourse(courseId)
-            database.courseModuleDao().upsertAll(modules)
-        }
-    }
-    suspend fun toggleCourseModule(id: String, completed: Boolean) {
-        val item = database.courseModuleDao().get(id) ?: return
-        database.courseModuleDao().upsert(
-            item.copy(
-                isCompleted = completed,
-                completedAtMillis = if (completed) System.currentTimeMillis() else null
-            )
-        )
-    }
-    suspend fun deleteCourseModule(id: String) = database.courseModuleDao().delete(id)
-
-    fun observeMilestonesForGoal(goalId: String): Flow<List<MilestoneEntity>> = database.milestoneDao().observeFor(goalId = goalId, projectId = null)
-    fun observeMilestonesForProject(projectId: String): Flow<List<MilestoneEntity>> = database.milestoneDao().observeFor(goalId = null, projectId = projectId)
     suspend fun getMilestonesForProject(projectId: String): List<MilestoneEntity> = database.milestoneDao().getForProject(projectId)
-    suspend fun getMilestonesForGoal(goalId: String): List<MilestoneEntity> = database.milestoneDao().getForGoal(goalId)
-    suspend fun saveMilestone(milestone: MilestoneEntity) = database.milestoneDao().upsert(milestone)
-    suspend fun saveMilestonesForProject(projectId: String, milestones: List<MilestoneEntity>) {
-        database.withTransaction {
-            database.milestoneDao().deleteForProject(projectId)
-            database.milestoneDao().upsertAll(milestones)
-        }
-    }
-    suspend fun saveMilestonesForGoal(goalId: String, milestones: List<MilestoneEntity>) {
-        database.withTransaction {
-            database.milestoneDao().deleteForGoal(goalId)
-            database.milestoneDao().upsertAll(milestones)
-        }
-    }
-    suspend fun toggleMilestone(id: String, completed: Boolean) {
-        val item = database.milestoneDao().get(id) ?: return
-        database.milestoneDao().upsert(
-            item.copy(
-                isCompleted = completed,
-                completedAtMillis = if (completed) System.currentTimeMillis() else null
-            )
-        )
-    }
-    suspend fun deleteMilestone(id: String) = database.milestoneDao().delete(id)
 
     suspend fun search(query: String): List<SearchResult> {
         val q = query.trim()

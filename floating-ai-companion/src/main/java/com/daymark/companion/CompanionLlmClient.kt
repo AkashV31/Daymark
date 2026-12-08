@@ -8,6 +8,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONArray
 import org.json.JSONException
@@ -19,55 +20,96 @@ data class CompanionToolExecution(
     val result: String
 )
 
+/** A destructive action Daymark parked until the user taps Confirm. */
+data class PendingConfirmation(val confirmationId: String, val summary: String) {
+    companion object {
+        fun from(resultJson: String): PendingConfirmation? {
+            val json = runCatching { JSONObject(resultJson) }.getOrNull() ?: return null
+            if (json.optString("error") != "CONFIRMATION_REQUIRED") return null
+            val id = json.optString("confirmationId").takeIf(String::isNotBlank) ?: return null
+            return PendingConfirmation(id, json.optString("summary").ifBlank { "Confirm this change." })
+        }
+    }
+}
+
+/** Signals that the user or service lifecycle cancelled an active companion request. */
+class CompanionCancelledException(message: String = "Request cancelled.") : IOException(message)
+
 class CompanionLlmClient(
     private val config: CompanionConfig,
-    bridgeProvider: () -> DaymarkBridgeClient
+    private val bridgeProvider: () -> CompanionToolBridge
 ) {
     private val activeConnection = AtomicReference<HttpURLConnection?>()
-    private val bridge by lazy(LazyThreadSafetyMode.NONE, bridgeProvider)
+    private val requestSequence = AtomicLong(0L)
+    private val cancelledUpTo = AtomicLong(0L)
+    private val historyLock = Any()
+    private val conversationTurns = mutableListOf<MutableList<JSONObject>>()
+    private val bridgeLock = Any()
+    private var cachedBridge: CompanionToolBridge? = null
+    private var cachedTools: List<CompanionTool>? = null
 
     fun cancel() {
+        cancelledUpTo.set(requestSequence.get())
         activeConnection.getAndSet(null)?.disconnect()
+    }
+
+    fun clearHistory() {
+        synchronized(historyLock) {
+            conversationTurns.clear()
+        }
     }
 
     fun testModel(): String {
         validateConfiguration()
-        val modelIds = fetchModelIds()
-        return if (config.modelName in modelIds) {
+        val requestId = requestSequence.incrementAndGet()
+        ensureNotCancelled(requestId)
+        val modelIds = fetchModelIds(requestId)
+        val matched = modelIds.any { it == config.modelName || it == "models/${config.modelName}" }
+        return if (matched) {
             "Connected. Model '${config.modelName}' is available."
         } else {
-            "Connected, but '${config.modelName}' was not listed. Available models: ${modelIds.joinToString().ifBlank { "none" }}."
+            val preview = when {
+                modelIds.isEmpty() -> "none"
+                modelIds.size <= MAX_MODEL_PREVIEW -> modelIds.joinToString()
+                else -> "${modelIds.take(MAX_MODEL_PREVIEW).joinToString()} (+${modelIds.size - MAX_MODEL_PREVIEW} more)"
+            }
+            "Connected, but '${config.modelName}' was not listed. Available models: $preview."
         }
     }
 
     fun send(prompt: String, onToolExecution: (CompanionToolExecution) -> Unit): String {
         validateConfiguration()
         require(prompt.isNotBlank()) { "Enter a message first." }
-        val tools = bridge.listTools()
-        if (tools.isEmpty()) throw IOException("Daymark did not provide any tools.")
+        val requestId = requestSequence.incrementAndGet()
+        ensureNotCancelled(requestId)
+
+        val (bridge, tools) = bridgeAndModelTools()
 
         val currentTurn = mutableListOf(
             JSONObject()
                 .put("role", "user")
                 .put("content", prompt.trim())
         )
-        conversationTurns += currentTurn
-        while (conversationTurns.size > MAX_CONVERSATION_TURNS) conversationTurns.removeAt(0)
         var toolRounds = 0
 
         while (true) {
-            val message = postChatCompletion(messagesForRequest(), tools)
-            val content = message.opt("content") as? String ?: ""
-            val calls = parseToolCalls(message, content)
+            ensureNotCancelled(requestId)
+            val message = postChatCompletion(requestId, messagesForRequest(currentTurn), tools)
+            val rawContent = extractMessageText(message)
+            val calls = parseToolCalls(message, rawContent)
             if (calls.isEmpty()) {
-                val finalText = content.ifBlank { "The model returned an empty response." }
+                val finalText = stripThinkingBlocks(rawContent).ifBlank {
+                    "The model returned an empty response."
+                }
                 currentTurn += JSONObject().put("role", "assistant").put("content", finalText)
+                commitTurn(currentTurn)
                 return finalText
             }
             if (toolRounds >= MAX_TOOL_ROUNDS) {
-                val finalText = content.replace(TOOL_CALL_PATTERN, "").trim()
-                    .ifBlank { "Stopped after $MAX_TOOL_ROUNDS tool rounds." }
+                val stripped = stripThinkingBlocks(rawContent.replace(TOOL_CALL_PATTERN, "")).trim()
+                val finalText = stripped.ifBlank { "Stopped after $MAX_TOOL_ROUNDS tool rounds." }
                 currentTurn += JSONObject().put("role", "assistant").put("content", finalText)
+                commitTurn(currentTurn)
                 return finalText
             }
             toolRounds++
@@ -84,40 +126,73 @@ class CompanionLlmClient(
                                 .put("name", call.name)
                                 .put("arguments", call.arguments)
                         )
+                        .apply {
+                            call.extraContent?.let { put("extra_content", it) }
+                        }
                 )
             }
             currentTurn += JSONObject()
                 .put("role", "assistant")
-                .put("content", content.takeIf(String::isNotBlank) ?: JSONObject.NULL)
+                .put("content", rawContent.takeIf(String::isNotBlank) ?: JSONObject.NULL)
                 .put("tool_calls", callArray)
 
             calls.forEach { call ->
-                val result = if (call.parseError != null) {
-                    errorResult("INVALID_ARGUMENT", call.parseError)
-                } else {
-                    val args = try {
-                        JSONObject(call.arguments)
-                    } catch (_: JSONException) {
-                        null
-                    }
-                    if (args == null) {
-                        errorResult("INVALID_ARGUMENT", "Tool arguments must be a JSON object.")
-                    } else if (tools.none { it.name == call.name }) {
-                        errorResult("UNKNOWN_TOOL", "Daymark does not provide '${call.name}'.")
-                    } else {
-                        try {
-                            bridge.callTool(call.name, args)
-                        } catch (error: Exception) {
-                            errorResult("BRIDGE_ERROR", error.message ?: "Daymark could not run the tool.")
-                        }
-                    }
-                }
+                ensureNotCancelled(requestId)
+                val result = executeToolCall(call, tools, bridge)
+                ensureNotCancelled(requestId)
                 onToolExecution(CompanionToolExecution(call.name, call.arguments, result))
                 currentTurn += JSONObject()
                     .put("role", "tool")
                     .put("tool_call_id", call.id)
                     .put("content", result)
             }
+        }
+    }
+
+    /** Confirm (or cancel) a parked action on the user's behalf. Never offered to the model. */
+    fun resolveConfirmation(confirmationId: String, approve: Boolean): String {
+        val name = if (approve) DaymarkBridgeClient.CONFIRM_ACTION else DaymarkBridgeClient.CANCEL_ACTION
+        return callBridgeDirect(name, JSONObject().put("confirmationId", confirmationId))
+    }
+
+    fun undoLastAction(): String = callBridgeDirect(DaymarkBridgeClient.UNDO_LAST_ACTION, JSONObject())
+
+    private fun callBridgeDirect(name: String, arguments: JSONObject): String = try {
+        bridgeAndModelTools().first.callTool(name, arguments)
+    } catch (error: Exception) {
+        errorResult("BRIDGE_ERROR", error.message ?: "Daymark could not run $name.")
+    }
+
+    /** Tools are fetched once per client; the model only ever sees non user-only tools. */
+    private fun bridgeAndModelTools(): Pair<CompanionToolBridge, List<CompanionTool>> = synchronized(bridgeLock) {
+        val bridge = cachedBridge ?: bridgeProvider().also { cachedBridge = it }
+        val tools = cachedTools ?: bridge.listTools().filterNot { it.userOnly || it.name in DaymarkBridgeClient.USER_ONLY_TOOLS }
+            .also { if (it.isEmpty()) throw IOException("Daymark did not provide any tools.") }
+            .also { cachedTools = it }
+        bridge to tools
+    }
+
+    private fun executeToolCall(
+        call: ParsedToolCall,
+        tools: List<CompanionTool>,
+        bridge: CompanionToolBridge
+    ): String {
+        if (call.parseError != null) {
+            return errorResult("INVALID_ARGUMENT", call.parseError)
+        }
+        val parsedArgs = parseToolArguments(call.arguments)
+            ?: return errorResult("INVALID_ARGUMENT", "Tool arguments must be a JSON object.")
+        if (call.name in DaymarkBridgeClient.USER_ONLY_TOOLS) {
+            return errorResult("USER_ONLY", "Only the user can confirm or cancel, using the buttons in the chat.")
+        }
+        if (tools.none { it.name == call.name }) {
+            return errorResult("UNKNOWN_TOOL", "Daymark does not provide '${call.name}'.")
+        }
+        val cleanedArgs = stripNullFields(parsedArgs)
+        return try {
+            bridge.callTool(call.name, cleanedArgs)
+        } catch (error: Exception) {
+            errorResult("BRIDGE_ERROR", error.message ?: "Daymark could not run the tool.")
         }
     }
 
@@ -135,17 +210,18 @@ class CompanionLlmClient(
         }
     }
 
-    private fun fetchModelIds(): List<String> {
-        val connection = openConnection("/models", "GET", MODEL_TIMEOUT_MILLIS)
+    private fun fetchModelIds(requestId: Long): List<String> {
+        val connection = openConnection(requestId, "/models", "GET", MODEL_TIMEOUT_MILLIS)
         try {
             val responseCode = connection.responseCode
-            val body = readResponse(connection, responseCode)
+            val body = readResponse(requestId, connection, responseCode)
             if (responseCode !in 200..299) throw httpError(responseCode, body)
-            val data = JSONObject(body).optJSONArray("data")
-                ?: throw IOException("The server returned an invalid /models response.")
-            return (0 until data.length()).mapNotNull { index ->
-                data.optJSONObject(index)?.optString("id")?.takeIf(String::isNotBlank)
-            }
+            return parseModelIds(body)
+        } catch (cancelled: CompanionCancelledException) {
+            throw cancelled
+        } catch (io: IOException) {
+            if (isCancelled(requestId)) throw CompanionCancelledException()
+            throw io
         } catch (_: JSONException) {
             throw IOException("The server returned an invalid /models response.")
         } finally {
@@ -154,8 +230,12 @@ class CompanionLlmClient(
         }
     }
 
-    private fun postChatCompletion(messages: JSONArray, tools: List<CompanionTool>): JSONObject {
-        val connection = openConnection("/chat/completions", "POST", CHAT_TIMEOUT_MILLIS)
+    private fun postChatCompletion(
+        requestId: Long,
+        messages: JSONArray,
+        tools: List<CompanionTool>
+    ): JSONObject {
+        val connection = openConnection(requestId, "/chat/completions", "POST", CHAT_TIMEOUT_MILLIS)
         try {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
@@ -170,14 +250,20 @@ class CompanionLlmClient(
             connection.outputStream.use { output ->
                 output.write(request.toString().toByteArray(Charsets.UTF_8))
             }
+            ensureNotCancelled(requestId)
             val responseCode = connection.responseCode
-            val body = readResponse(connection, responseCode)
+            val body = readResponse(requestId, connection, responseCode)
             if (responseCode !in 200..299) throw httpError(responseCode, body)
             val message = JSONObject(body)
                 .optJSONArray("choices")
                 ?.optJSONObject(0)
                 ?.optJSONObject("message")
             return message ?: throw IOException("The model response did not contain a message.")
+        } catch (cancelled: CompanionCancelledException) {
+            throw cancelled
+        } catch (io: IOException) {
+            if (isCancelled(requestId)) throw CompanionCancelledException()
+            throw io
         } catch (_: JSONException) {
             throw IOException("The model server returned invalid JSON.")
         } finally {
@@ -186,7 +272,12 @@ class CompanionLlmClient(
         }
     }
 
-    private fun openConnection(path: String, method: String, readTimeout: Int): HttpURLConnection {
+    private fun openConnection(
+        requestId: Long,
+        path: String,
+        method: String,
+        readTimeout: Int
+    ): HttpURLConnection {
         val connection = URL("${config.baseUrl.trimEnd('/')}$path")
             .openConnection() as HttpURLConnection
         connection.requestMethod = method
@@ -196,16 +287,26 @@ class CompanionLlmClient(
             connection.setRequestProperty("Authorization", "Bearer ${config.apiKey}")
         }
         activeConnection.set(connection)
+        if (isCancelled(requestId)) {
+            activeConnection.compareAndSet(connection, null)
+            connection.disconnect()
+            throw CompanionCancelledException()
+        }
         return connection
     }
 
-    private fun readResponse(connection: HttpURLConnection, responseCode: Int): String {
+    private fun readResponse(
+        requestId: Long,
+        connection: HttpURLConnection,
+        responseCode: Int
+    ): String {
         val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
             ?: throw IOException("The model server returned HTTP $responseCode.")
         return stream.use { input ->
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(8_192)
             while (true) {
+                ensureNotCancelled(requestId)
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (output.size() + count > MAX_RESPONSE_BYTES) {
@@ -217,16 +318,84 @@ class CompanionLlmClient(
         }
     }
 
+    private fun parseModelIds(body: String): List<String> {
+        val trimmed = body.trim()
+        if (trimmed.startsWith("[")) {
+            val array = JSONArray(trimmed)
+            return extractModelIdsFromArray(array)
+        }
+        val root = JSONObject(trimmed)
+        val data = root.optJSONArray("data") ?: root.optJSONArray("models")
+            ?: throw IOException("The server returned an invalid /models response.")
+        return extractModelIdsFromArray(data)
+    }
+
+    private fun extractModelIdsFromArray(array: JSONArray): List<String> =
+        (0 until array.length()).mapNotNull { index ->
+            when (val item = array.opt(index)) {
+                is JSONObject -> item.optString("id")
+                    .ifBlank { item.optString("name") }
+                    .takeIf(String::isNotBlank)
+                is String -> item.takeIf(String::isNotBlank)
+                else -> null
+            }
+        }
+
     private fun httpError(status: Int, body: String): IOException {
         val message = runCatching {
-            JSONObject(body).optJSONObject("error")?.optString("message")
-        }.getOrNull()?.takeIf(String::isNotBlank)
+            val trimmed = body.trim()
+            val json = if (trimmed.startsWith("[")) {
+                JSONArray(trimmed).optJSONObject(0)
+            } else {
+                JSONObject(trimmed)
+            }
+            val errorObj = json?.optJSONObject("error")
+            listOfNotNull(
+                errorObj?.optString("message"),
+                if (json?.opt("error") is String) json.optString("error") else null,
+                json?.optString("message"),
+                json?.optString("detail")
+            ).firstOrNull { it.isNotBlank() }
+        }.getOrNull()
         return IOException(message ?: "The model server returned HTTP $status.")
     }
 
-    private fun messagesForRequest(): JSONArray = JSONArray().apply {
+    private fun messagesForRequest(pendingTurn: List<JSONObject>): JSONArray = JSONArray().apply {
         put(JSONObject().put("role", "system").put("content", systemPrompt()))
-        conversationTurns.forEach { turn -> turn.forEach(::put) }
+        synchronized(historyLock) {
+            conversationTurns.forEach { turn -> turn.forEach(::put) }
+        }
+        pendingTurn.forEach(::put)
+    }
+
+    /**
+     * Records something the user did outside the model (e.g. tapped Confirm or Undo on a card) so
+     * the model doesn't re-ask or claim the action is still pending. Stored as a user/assistant pair
+     * so the conversation keeps alternating roles.
+     */
+    fun recordUserAction(note: String) {
+        commitTurn(
+            mutableListOf(
+                JSONObject().put("role", "user").put("content", "[$note]"),
+                JSONObject().put("role", "assistant").put("content", "Noted.")
+            )
+        )
+    }
+
+    private fun commitTurn(turn: MutableList<JSONObject>) {
+        synchronized(historyLock) {
+            conversationTurns += turn
+            while (conversationTurns.size > MAX_CONVERSATION_TURNS) {
+                conversationTurns.removeAt(0)
+            }
+        }
+    }
+
+    private fun isCancelled(requestId: Long): Boolean =
+        cancelledUpTo.get() >= requestId || Thread.currentThread().isInterrupted
+
+    private fun ensureNotCancelled(requestId: Long) {
+        if (isCancelled(requestId)) throw CompanionCancelledException()
     }
 
     private fun systemPrompt(): String {
@@ -238,16 +407,41 @@ class CompanionLlmClient(
             "${date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} $date"
         }
         return """
-            You are Daymark Companion, a concise personal productivity assistant.
+            You are Daymark Companion, a concise assistant with full access to the user's Daymark planner.
             Local date-time with offset: $now
             Timezone ID: ${zone.id}
             Day of week: ${today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}
-            Epoch milliseconds: ${now.toInstant().toEpochMilli()}
-            Epoch day: ${today.toEpochDay()}
             Local date table for the next $DATE_TABLE_DAYS days: $dateTable
-            For date and time arguments, use the user's local timezone. Choose dates from the table and pass dates as YYYY-MM-DD and times as HH:mm. Never compute or pass epoch values.
-            Use Daymark tools for the supported tasks, reminders, agenda, notes, deadlines, and goal-progress actions. Ask a follow-up when a request is ambiguous. Never claim an action succeeded unless the tool result has ok=true.
-        """.trimIndent()
+        """.trimIndent() + "\n" + ASSISTANT_RULES
+    }
+
+    private fun extractMessageText(message: JSONObject): String {
+        val content = message.opt("content")
+        return when (content) {
+            is String -> content
+            is JSONArray -> buildString {
+                for (index in 0 until content.length()) {
+                    val part = content.opt(index)
+                    when (part) {
+                        is String -> append(part)
+                        is JSONObject -> {
+                            val type = part.optString("type")
+                            if (type.isBlank() || type == "text" || type == "output_text") {
+                                append(part.optString("text"))
+                            }
+                        }
+                    }
+                }
+            }
+            else -> ""
+        }
+    }
+
+    private fun stripThinkingBlocks(text: String): String {
+        val trimmed = text.trim()
+        if (!trimmed.contains("<think>")) return trimmed
+        val stripped = THINK_BLOCK_PATTERN.replace(trimmed, "").trim()
+        return stripped.ifBlank { trimmed }
     }
 
     private fun parseToolCalls(message: JSONObject, content: String): List<ParsedToolCall> {
@@ -256,30 +450,22 @@ class CompanionLlmClient(
             return (0 until responseCalls.length()).mapNotNull { index ->
                 val call = responseCalls.optJSONObject(index) ?: return@mapNotNull null
                 val function = call.optJSONObject("function") ?: return@mapNotNull null
-                val name = function.optString("name")
-                val rawArguments = function.opt("arguments")
-                val arguments = when (rawArguments) {
-                    is String -> rawArguments
-                    is JSONObject -> rawArguments.toString()
-                    else -> "{}"
-                }
+                val name = function.optString("name").trim()
+                val arguments = normalizeRawArguments(function.opt("arguments"))
                 ParsedToolCall(
                     id = call.optString("id").ifBlank { "call_$index" },
                     name = name,
-                    arguments = arguments
+                    arguments = arguments,
+                    parseError = if (name.isBlank()) "Model returned a tool call without a function name." else null,
+                    extraContent = call.optJSONObject("extra_content")
                 )
             }
         }
         return TOOL_CALL_PATTERN.findAll(content).mapIndexed { index, match ->
-            val raw = match.groupValues[1].trim()
+            val raw = stripCodeFence(match.groupValues[1].trim())
             val parsed = runCatching { JSONObject(raw) }.getOrNull()
-            val name = parsed?.optString("name").orEmpty()
-            val rawArguments = parsed?.opt("arguments")
-            val arguments = when (rawArguments) {
-                is JSONObject -> rawArguments.toString()
-                is String -> rawArguments
-                else -> "{}"
-            }
+            val name = parsed?.optString("name")?.trim().orEmpty()
+            val arguments = normalizeRawArguments(parsed?.opt("arguments"))
             ParsedToolCall(
                 id = "fallback_call_$index",
                 name = name,
@@ -291,6 +477,43 @@ class CompanionLlmClient(
                 }
             )
         }.toList()
+    }
+
+    private fun normalizeRawArguments(rawArguments: Any?): String = when (rawArguments) {
+        is JSONObject -> rawArguments.toString()
+        is String -> rawArguments.trim().ifBlank { "{}" }
+        else -> "{}"
+    }
+
+    private fun parseToolArguments(raw: String): JSONObject? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return JSONObject()
+        return try {
+            JSONObject(trimmed)
+        } catch (_: JSONException) {
+            null
+        }
+    }
+
+    private fun stripNullFields(source: JSONObject): JSONObject {
+        val cleaned = JSONObject()
+        val keys = source.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (!source.isNull(key)) {
+                cleaned.put(key, source.get(key))
+            }
+        }
+        return cleaned
+    }
+
+    private fun stripCodeFence(value: String): String {
+        if (!value.startsWith("```")) return value
+        val firstNewline = value.indexOf('\n')
+        if (firstNewline < 0) return value
+        val withoutStart = value.substring(firstNewline + 1)
+        val endFence = withoutStart.lastIndexOf("```")
+        return (if (endFence >= 0) withoutStart.substring(0, endFence) else withoutStart).trim()
     }
 
     private fun List<CompanionTool>.toOpenAiTools(): JSONArray = JSONArray().apply {
@@ -320,21 +543,31 @@ class CompanionLlmClient(
         val id: String,
         val name: String,
         val arguments: String,
-        val parseError: String? = null
+        val parseError: String? = null,
+        val extraContent: JSONObject? = null
     )
 
     companion object {
-        private const val CONNECT_TIMEOUT_MILLIS = 2_000
-        private const val MODEL_TIMEOUT_MILLIS = 2_000
+        private const val CONNECT_TIMEOUT_MILLIS = 10_000
+        private const val MODEL_TIMEOUT_MILLIS = 15_000
         private const val CHAT_TIMEOUT_MILLIS = 120_000
         private const val MAX_RESPONSE_BYTES = 2_000_000
-        private const val MAX_TOOL_ROUNDS = 4
+        private const val MAX_TOOL_ROUNDS = 6
         private const val MAX_CONVERSATION_TURNS = 8
-        private const val MAX_TOKENS = 512
+        private const val MAX_TOKENS = 1024
         private const val TEMPERATURE = 0.3
         private const val DATE_TABLE_DAYS = 14
+        private const val MAX_MODEL_PREVIEW = 8
+        /** Kept in step with Daymark's DaymarkAssistantRules. */
+        private val ASSISTANT_RULES = """
+            Dates: pick dates from the table above and pass them as YYYY-MM-DD; times as 24-hour HH:mm in the user's timezone.
+            Finding things: call get_overview for today, get_agenda for a date range, and search_all or the list_* tools to find an item before editing it. Only ask which item when a tool returns AMBIGUOUS.
+            Filing things: put each request where it belongs - a timed commitment with others is an event, something due by a date is a deadline, an action is a task (file it under a project, goal, or course when the user names one), information is a note. Use recurrence and reminderMinutesBefore when the user says so.
+            Confirmations: delete_* tools and bulk edits of repeating tasks return CONFIRMATION_REQUIRED. When that happens, tell the user in one short sentence what will happen and that they can confirm with the button shown. Do not call the tool again and do not claim it happened.
+            Truthfulness: never say something was created, changed, or deleted unless that tool's result has ok=true.
+            Style: reply briefly in plain sentences or short bullet items; never show raw JSON or IDs unless asked.
+        """.trimIndent()
         private val TOOL_CALL_PATTERN = Regex("<tool_call>\\s*(.*?)\\s*</tool_call>", RegexOption.DOT_MATCHES_ALL)
+        private val THINK_BLOCK_PATTERN = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL)
     }
-
-    private val conversationTurns = mutableListOf<MutableList<JSONObject>>()
 }

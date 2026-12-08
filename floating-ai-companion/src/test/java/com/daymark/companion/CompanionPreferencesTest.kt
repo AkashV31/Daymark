@@ -16,7 +16,13 @@ class CompanionPreferencesTest {
         assertTrue(
             CompanionPreferences.isAllowedModelUrl(
                 ModelMode.LOCAL,
-                "https://localhost:8443/v1"
+                "https://localhost:8443/v1/"
+            )
+        )
+        assertTrue(
+            CompanionPreferences.isAllowedModelUrl(
+                ModelMode.LOCAL,
+                "http://[::1]:8080/v1"
             )
         )
         assertFalse(
@@ -31,14 +37,26 @@ class CompanionPreferencesTest {
                 "http://192.168.1.10:8080/v1"
             )
         )
+        assertFalse(
+            CompanionPreferences.isAllowedModelUrl(
+                ModelMode.LOCAL,
+                "http://0.0.0.0:8080/v1"
+            )
+        )
     }
 
     @Test
-    fun apiModeRequiresHttpsForRemoteHosts() {
+    fun apiModeRequiresHttpsForRemoteHostsAndRejectsUnsafeComponents() {
         assertTrue(
             CompanionPreferences.isAllowedModelUrl(
                 ModelMode.API,
-                "https://api.example.com/v1"
+                "HTTPS://api.example.com/v1"
+            )
+        )
+        assertTrue(
+            CompanionPreferences.isAllowedModelUrl(
+                ModelMode.API,
+                "http://127.0.0.1:8080/v1"
             )
         )
         assertFalse(
@@ -51,6 +69,24 @@ class CompanionPreferencesTest {
             CompanionPreferences.isAllowedModelUrl(
                 ModelMode.API,
                 "https://user:secret@api.example.com/v1"
+            )
+        )
+        assertFalse(
+            CompanionPreferences.isAllowedModelUrl(
+                ModelMode.API,
+                "https://api.example.com/v1?foo=bar"
+            )
+        )
+        assertFalse(
+            CompanionPreferences.isAllowedModelUrl(
+                ModelMode.API,
+                "https://api.example.com/v1#frag"
+            )
+        )
+        assertFalse(
+            CompanionPreferences.isAllowedModelUrl(
+                ModelMode.API,
+                "ftp://api.example.com/v1"
             )
         )
     }

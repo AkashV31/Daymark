@@ -1,0 +1,48 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Daymark is an offline-first Android personal organizer (Kotlin 2.0, Jetpack Compose/Material 3, Room, coroutines/StateFlow, kotlinx.serialization). minSdk 29, targetSdk 35, JDK 17, `java.time` via core library desugaring. Two Gradle modules:
+
+- `:app` — Daymark itself (`com.daymark.app`; debug builds use the `.debug` applicationId suffix).
+- `:floating-ai-companion` — a separate app (`com.daymark.companion`) providing a system-wide floating assistant overlay that talks to Daymark through its content provider.
+
+## Commands
+
+On Windows use `.\gradlew.bat`; elsewhere `./gradlew`.
+
+```powershell
+.\gradlew.bat :app:assembleDebug :floating-ai-companion:assembleDebug   # build both debug APKs
+.\gradlew.bat testDebugUnitTest                                           # JVM unit tests (what CI runs)
+.\gradlew.bat :app:testDebugUnitTest --tests "com.daymark.app.domain.RecurrenceEngineTest"            # one class
+.\gradlew.bat :app:testDebugUnitTest --tests "com.daymark.app.domain.RecurrenceEngineTest.someMethod" # one test
+.\gradlew.bat :app:connectedDebugAndroidTest                              # instrumented tests (device/emulator needed)
+```
+
+- Release builds (`assembleRelease`) fail unless `daymark-release.jks` exists at the repo root **and** `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` env vars are set (enforced in `app/build.gradle.kts`). Release uses R8 minify + resource shrinking, so reflection/serialization changes may need `proguard-rules.pro` updates. Never commit the keystore or credentials.
+- CI (`.github/workflows/build.yml`) runs `testDebugUnitTest`, `assembleDebug`, then `assembleRelease` with a throwaway key.
+- No lint/format tooling is configured.
+
+## Architecture (`app/src/main/java/com/daymark/app`)
+
+**Manual DI.** `DaymarkApplication` lazily owns the single `DaymarkDatabase` and `DaymarkRepository`; everything else (ViewModel, receivers, services, the content provider, the tool registry) reaches them via `context.applicationContext as DaymarkApplication`. On startup it seeds defaults and calls `ReminderScheduler.rescheduleAll()`.
+
+**Data layer (`data/`).** `Entities.kt` holds all Room entities; `DaymarkDatabase.kt` holds DAOs and migrations. The schema is at version 3 with exported schemas in `app/schemas/` — any entity change requires bumping the version, adding a `MIGRATION_x_y` to `addMigrations(...)`, and committing the new schema JSON; `androidTest/.../DaymarkDatabaseTest.kt` covers migrations. `DaymarkRepository` is the only write path: multi-record saves are transactional (`saveTaskWithSubtasks`, `saveProjectWithMilestones`, `saveCourseWithModules`) and deletes return snapshots that `restore*` functions use for Undo. `BackupManager` does JSON export/import; integration credentials (`AiIntegrationConfig`) are deliberately excluded from backups.
+
+**Domain (`domain/`).** Pure, unit-tested logic: `RecurrenceEngine` (virtual occurrence projection; recurring tasks are not materialized per occurrence — completions are keyed by `(seriesId, occurrenceDateEpochDay)`, and edits can target this/future/all occurrences), `ReminderPlanner`, `QuickCaptureParser` (offline natural-language capture like `tomorrow 5pm !high #tag`), `CompletionInsights`, `focus/PomodoroRules`, `assistant/` (context building for the AI assistant).
+
+**Reminders (`notifications/`).** `ReminderScheduler` computes alarms from the repository and sets exact `AlarmManager` alarms; `rescheduleAll()` is guarded by a process-wide `Mutex` and is called after most data changes, on app start, and from `RescheduleReceiver` (boot/time/timezone changes). `ReminderReceiver` posts notifications; `NotificationActionReceiver` handles complete/snooze actions.
+
+**AI / agent integrations — one shared tool surface.** `ai/tools/` holds the tools, split by area (`TaskTools`, `ScheduleTools`, `NoteTools`, `PlanningTools`, `OverviewTools`) on top of `ToolArgs` (lenient arg parsing, id-or-title resolution) and `ToolContext` (resolvers, JSON builders). `DaymarkToolRegistry` assembles them and is a single shared instance at `DaymarkApplication.toolRegistry`; never construct a new one per call (its create-dedupe mutex and pending-confirmation store must be shared). Destructive tools and FUTURE/ALL series edits return `CONFIRMATION_REQUIRED` with a `confirmationId`. `confirm_action`/`cancel_action` are user-only (`UserOnlyTools`) — front ends must hide them from models and call them only from a user tap; `undo_last_action` restores recent deletes. Assistant prompt rules live in `ai/DaymarkAssistantRules` (the companion keeps a copy in `CompanionLlmClient.ASSISTANT_RULES`). Front ends — add or change tools in `ai/tools/`, not here:
+- `McpBridgeService` + `McpRequestHandler` — opt-in MCP Streamable-HTTP server (foreground service, default `127.0.0.1:8765`, LAN opt-in), bearer-token auth, loopback-only `Origin`. `McpRequestHandler` is Android-free and unit-tested.
+- `DaymarkAiBridgeProvider` — exported content provider at `${applicationId}.aibridge`, same bearer token, gated by the separate "Companion app access" toggle (`companionAccessEnabled`); used by the companion app (`DaymarkBridgeClient`).
+- `ai/LocalLlmClient` + `AiCommandSheet` — in-app assistant against an OpenAI-compatible `/v1` endpoint (HTTPS or loopback-only HTTP), with Confirm/Cancel/Undo cards.
+None of these start on boot; all are off by default. `ToolRegistryTest` (androidTest) covers the registry end to end.
+
+**UI (`ui/`).** Single-activity Compose app. `DaymarkViewModel` is the centralized state holder exposing combined `StateFlow`s from repository flows; mutations go through it (wrapped in a safe-launch helper that surfaces Undo snackbars). `DaymarkApp.kt` hosts navigation, `screens/` are top-level destinations (secondary ones via `MoreDestination`/`MoreScreens.kt`), `sheets/` are modal bottom sheets for create/edit/search/AI, and `theme/` holds theme-mode + accent palettes (persisted via `AppearancePreferencesStore`) and the `Motion` tokens.
+
+## Companion app (`floating-ai-companion`)
+
+Uses `org.json` and no Room/Compose. `FloatingAssistantService` is a `specialUse` foreground service that owns the overlay windows and switches between CHAT (`ChatPanel`), a draggable BUBBLE and a thin EDGE strip (`OverlayViews.kt`); window math is in the pure, unit-tested `OverlayGeometry`, and idle style/side/position persist via `OverlayPreferences`; `CompanionLlmClient` calls either a loopback local model or an HTTPS hosted OpenAI-compatible API; secrets are encrypted with an Android Keystore key and excluded from backups. Its manifest must `<queries>` both `com.daymark.app.aibridge` and `com.daymark.app.debug.aibridge`.

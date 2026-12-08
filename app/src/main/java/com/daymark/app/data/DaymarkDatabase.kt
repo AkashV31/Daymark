@@ -19,9 +19,6 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE archived = 0 ORDER BY CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END, dueEpochDay IS NULL, dueEpochDay, dueMinuteOfDay, createdAtMillis DESC")
     fun observeActive(): Flow<List<TaskEntity>>
 
-    @Query("SELECT * FROM tasks WHERE archived = 0 ORDER BY createdAtMillis DESC")
-    fun observeActiveByRecent(): Flow<List<TaskEntity>>
-
     @Query("SELECT * FROM tasks ORDER BY createdAtMillis")
     suspend fun getAll(): List<TaskEntity>
 
@@ -54,12 +51,6 @@ interface TaskDao {
 
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun delete(id: String)
-
-    @Query("DELETE FROM tasks WHERE seriesId = :seriesId")
-    suspend fun deleteSeries(seriesId: String)
-
-    @Query("DELETE FROM tasks WHERE seriesId = :seriesId AND dueEpochDay >= :fromEpochDay")
-    suspend fun deleteSeriesFrom(seriesId: String, fromEpochDay: Long)
 }
 
 @Dao
@@ -321,9 +312,6 @@ interface MilestoneDao {
 
     @Query("SELECT * FROM milestones WHERE goalId = :goalId ORDER BY sortOrder")
     suspend fun getForGoal(goalId: String): List<MilestoneEntity>
-
-    @Query("SELECT * FROM milestones WHERE goalId = :goalId OR projectId = :projectId ORDER BY sortOrder")
-    fun observeFor(goalId: String?, projectId: String?): Flow<List<MilestoneEntity>>
 
     @Query("DELETE FROM milestones WHERE id = :id")
     suspend fun delete(id: String)

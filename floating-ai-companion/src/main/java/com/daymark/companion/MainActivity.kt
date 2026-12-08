@@ -4,41 +4,53 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    private lateinit var modelModeGroup: RadioGroup
+    private lateinit var palette: CompanionPalette
+    private lateinit var fonts: CompanionTypefaces
+    private var selectedMode: ModelMode = ModelMode.API
+    private lateinit var localModeButton: TextView
+    private lateinit var apiModeButton: TextView
     private lateinit var baseUrlField: EditText
     private lateinit var modelField: EditText
     private lateinit var apiKeyField: EditText
     private lateinit var daymarkTokenField: EditText
     private lateinit var apiKeyLabel: TextView
+    private lateinit var statusCard: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var backgroundExecutor: ExecutorService
     private var startOverlayPending = false
     private var notificationPermissionRequested = false
+    private var permissionRequestInFlight = false
     private var overlayPermissionRequested = false
+    private var overlaySettingsInFlight = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        palette = CompanionPalette.forContext(this)
+        fonts = CompanionTypefaces.forContext(this)
         backgroundExecutor = Executors.newSingleThreadExecutor()
         buildSettingsScreen()
+        configureSystemBars()
         if (intent?.action == ACTION_START_ASSISTANT) startOverlayPending = true
     }
 
@@ -47,14 +59,18 @@ class MainActivity : Activity() {
         setIntent(intent)
         if (intent.action == ACTION_START_ASSISTANT) {
             startOverlayPending = true
+            notificationPermissionRequested = false
+            permissionRequestInFlight = false
             overlayPermissionRequested = false
-            startOverlayWhenReady()
+            overlaySettingsInFlight = false
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (startOverlayPending) startOverlayWhenReady()
+        if (startOverlayPending && !permissionRequestInFlight && !overlaySettingsInFlight) {
+            startOverlayWhenReady()
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -64,14 +80,66 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_NOTIFICATIONS) {
+            permissionRequestInFlight = false
             notificationPermissionRequested = true
-            openOverlayPermissionOrStart()
+            if (startOverlayPending) {
+                openOverlayPermissionOrStart()
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_OVERLAY_PERMISSION) {
+            overlaySettingsInFlight = false
+            if (!startOverlayPending) return
+            if (Settings.canDrawOverlays(this)) {
+                openOverlayPermissionOrStart()
+            } else {
+                window?.decorView?.postDelayed({
+                    if (!isFinishing && !isDestroyed && startOverlayPending) {
+                        if (Settings.canDrawOverlays(this)) {
+                            openOverlayPermissionOrStart()
+                        } else {
+                            startOverlayPending = false
+                            showStatus(getString(R.string.overlay_permission_required))
+                        }
+                    }
+                }, OVERLAY_RECHECK_DELAY_MILLIS)
+            }
         }
     }
 
     override fun onDestroy() {
         if (::backgroundExecutor.isInitialized) backgroundExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureSystemBars() {
+        val currentWindow = window ?: return
+        currentWindow.statusBarColor = palette.canvas
+        currentWindow.navigationBarColor = palette.canvas
+        val decor = currentWindow.decorView
+        decor.post {
+            if (isFinishing || isDestroyed) return@post
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                currentWindow.insetsController?.setSystemBarsAppearance(
+                    if (palette.isDark) 0 else mask,
+                    mask
+                )
+            } else {
+                val flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                decor.systemUiVisibility = if (palette.isDark) {
+                    decor.systemUiVisibility and flags.inv()
+                } else {
+                    decor.systemUiVisibility or flags
+                }
+            }
+        }
     }
 
     private fun buildSettingsScreen() {
@@ -82,166 +150,296 @@ class MainActivity : Activity() {
             preferencesError = error.message ?: "Saved credentials could not be read."
             CompanionConfig()
         }
+        selectedMode = saved.mode
+        val activeStyle = CompanionStyleStore.read(this)
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(30))
-            setBackgroundColor(Color.rgb(247, 247, 252))
+            setPadding(dp(20), dp(18), dp(20), dp(28))
+            setBackgroundColor(palette.canvas)
         }
         val scrollView = ScrollView(this).apply {
+            setBackgroundColor(palette.canvas)
+            clipToPadding = false
+            setOnApplyWindowInsetsListener { view, insets ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                } else {
+                    @Suppress("DEPRECATION")
+                    view.setPadding(
+                        insets.systemWindowInsetLeft,
+                        insets.systemWindowInsetTop,
+                        insets.systemWindowInsetRight,
+                        insets.systemWindowInsetBottom
+                    )
+                }
+                insets
+            }
             addView(content)
         }
         setContentView(scrollView)
 
+        content.addView(eyebrowLabel("DAYMARK · COMPANION"))
         content.addView(
             TextView(this).apply {
                 text = getString(R.string.companion_title)
-                textSize = 26f
-                setTextColor(Color.rgb(28, 29, 48))
+                textSize = 29f
+                typeface = fonts.display
+                setTextColor(palette.ink)
+                setPadding(0, dp(4), 0, dp(4))
             },
             matchWrap()
         )
         content.addView(
             TextView(this).apply {
                 text = getString(R.string.companion_intro)
-                textSize = 15f
-                setTextColor(Color.rgb(85, 88, 110))
+                textSize = 13.5f
+                typeface = fonts.regular
+                setLineSpacing(dp(3).toFloat(), 1f)
+                setTextColor(palette.mutedInk)
             },
-            spaced()
+            matchWrap()
         )
+        content.addView(hairlineDivider(), topSpace(16))
 
-        content.addView(sectionTitle(getString(R.string.model_section)))
-        modelModeGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.HORIZONTAL
+        // Status banner (hidden until populated)
+        statusText = TextView(this).apply {
+            textSize = 13.5f
+            typeface = fonts.medium
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(palette.ink)
         }
-        val localMode = RadioButton(this).apply {
-            id = ID_LOCAL_MODE
-            text = getString(R.string.model_local)
+        statusCard = paperCard().apply {
+            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(14).toFloat(), dp(1))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            visibility = View.GONE
+            addView(statusText, matchWrap())
         }
-        val apiMode = RadioButton(this).apply {
-            id = ID_API_MODE
-            text = getString(R.string.model_api_key)
-        }
-        modelModeGroup.addView(localMode)
-        modelModeGroup.addView(apiMode)
-        modelModeGroup.check(if (saved.mode == ModelMode.LOCAL) ID_LOCAL_MODE else ID_API_MODE)
-        content.addView(modelModeGroup, spaced())
+        content.addView(statusCard, topSpace(14))
 
-        baseUrlField = editField(
-            getString(R.string.model_url_hint),
-            saved.baseUrl
-        )
-        content.addView(baseUrlField, spaced())
-        modelField = editField(getString(R.string.model_id_hint), saved.modelName)
-        content.addView(modelField, spaced())
-
-        apiKeyLabel = sectionDescription(getString(R.string.api_key_description))
-        apiKeyField = editField(getString(R.string.api_key_hint), saved.apiKey, password = true)
-        content.addView(apiKeyLabel, spaced())
-        content.addView(apiKeyField, smallSpacing())
-        modelModeGroup.setOnCheckedChangeListener { _, checkedId ->
-            val mode = if (checkedId == ID_LOCAL_MODE) ModelMode.LOCAL else ModelMode.API
-            apiKeyLabel.visibility = if (mode == ModelMode.API) View.VISIBLE else View.GONE
-            apiKeyField.visibility = if (mode == ModelMode.API) View.VISIBLE else View.GONE
-            val currentUrl = baseUrlField.text.toString().trim()
-            if (
-                mode == ModelMode.LOCAL &&
-                (currentUrl.isBlank() || currentUrl == CompanionConfig.DEFAULT_API_URL)
-            ) {
-                baseUrlField.setText(CompanionConfig.DEFAULT_LOCAL_URL)
-            } else if (
-                mode == ModelMode.API &&
-                (currentUrl.isBlank() || currentUrl == CompanionConfig.DEFAULT_LOCAL_URL)
-            ) {
-                baseUrlField.setText(CompanionConfig.DEFAULT_API_URL)
+        // Appearance card
+        val appearanceCard = paperCard()
+        appearanceCard.addView(eyebrowLabel(getString(R.string.appearance_section).uppercase()))
+        val styleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(12).toFloat(), dp(1))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        CompanionThemeStyle.entries.forEach { option ->
+            val selected = option == activeStyle
+            val tab = TextView(this).apply {
+                text = option.label
+                textSize = 12f
+                typeface = if (selected) fonts.semiBold else fonts.regular
+                setTextColor(if (selected) palette.primary else palette.mutedInk)
+                gravity = Gravity.CENTER
+                minHeight = dp(34)
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                if (selected) {
+                    background = palette.roundedBox(palette.surface, palette.outline, dp(8).toFloat(), dp(1))
+                }
+                setOnClickListener {
+                    CompanionStyleStore.write(this@MainActivity, option)
+                    palette = CompanionPalette.forContext(this@MainActivity)
+                    configureSystemBars()
+                    buildSettingsScreen()
+                }
             }
+            styleRow.addView(tab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        val remoteWarning = sectionDescription(
-            getString(R.string.hosted_api_privacy)
-        )
-        content.addView(remoteWarning, spaced())
+        appearanceCard.addView(styleRow, topSpace(10))
+        content.addView(appearanceCard, topSpace(14))
 
-        content.addView(sectionTitle(getString(R.string.connect_daymark_section)))
-        content.addView(
+        // Overlay behaviour card
+        val overlayCard = paperCard()
+        overlayCard.addView(eyebrowLabel(getString(R.string.idle_style_section).uppercase()))
+        overlayCard.addView(
+            optionRow(
+                listOf(IdleStyle.BUBBLE to getString(R.string.idle_style_bubble), IdleStyle.EDGE to getString(R.string.idle_style_edge)),
+                current = { OverlayPreferences.read(this).idleStyle },
+                onSelect = { choice -> OverlayPreferences.update(this) { it.copy(idleStyle = choice) } }
+            ),
+            topSpace(10)
+        )
+        overlayCard.addView(
+            optionRow(
+                listOf(EdgeSide.LEFT to getString(R.string.edge_side_left), EdgeSide.RIGHT to getString(R.string.edge_side_right)),
+                current = { OverlayPreferences.read(this).side },
+                onSelect = { choice -> OverlayPreferences.update(this) { it.copy(side = choice) } }
+            ),
+            topSpace(8)
+        )
+        val startMinimizedRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val startMinimizedText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        startMinimizedText.addView(fieldLabel(getString(R.string.start_minimized)).apply {
+            textSize = 14f
+            setTextColor(palette.ink)
+        })
+        startMinimizedText.addView(sectionDescription(getString(R.string.start_minimized_description)).apply { textSize = 12f })
+        startMinimizedRow.addView(startMinimizedText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        startMinimizedRow.addView(Switch(this).apply {
+            isChecked = OverlayPreferences.read(this@MainActivity).startMinimized
+            setOnCheckedChangeListener { _, checked ->
+                OverlayPreferences.update(this@MainActivity) { it.copy(startMinimized = checked) }
+            }
+        })
+        overlayCard.addView(startMinimizedRow, topSpace(12))
+        content.addView(overlayCard, topSpace(14))
+
+        // Model connection card
+        val modelCard = paperCard()
+        modelCard.addView(eyebrowLabel(getString(R.string.model_section).uppercase()))
+
+        val modeTray = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(12).toFloat(), dp(1))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        localModeButton = segmentedTab(getString(R.string.model_local)) { switchMode(ModelMode.LOCAL) }
+        apiModeButton = segmentedTab(getString(R.string.model_api_key)) { switchMode(ModelMode.API) }
+        modeTray.addView(localModeButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        modeTray.addView(apiModeButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        modelCard.addView(modeTray, topSpace(10))
+
+        modelCard.addView(fieldLabel(getString(R.string.endpoint_url_label)), topSpace(12))
+        baseUrlField = editField(getString(R.string.model_url_hint), saved.baseUrl)
+        modelCard.addView(baseUrlField, topSpace(4))
+
+        modelCard.addView(fieldLabel(getString(R.string.model_id_label)), topSpace(10))
+        modelField = editField(getString(R.string.model_id_hint), saved.modelName)
+        modelCard.addView(modelField, topSpace(4))
+
+        apiKeyLabel = fieldLabel(getString(R.string.api_key_description))
+        apiKeyField = editField(getString(R.string.api_key_hint), saved.apiKey, password = true)
+        modelCard.addView(apiKeyLabel, topSpace(10))
+        modelCard.addView(apiKeyField, topSpace(4))
+
+        modelCard.addView(
+            sectionDescription(getString(R.string.hosted_api_privacy)).apply {
+                textSize = 12f
+            },
+            topSpace(12)
+        )
+        content.addView(modelCard, topSpace(14))
+
+        // Daymark bridge card
+        val bridgeCard = paperCard()
+        bridgeCard.addView(eyebrowLabel(getString(R.string.connect_daymark_section).uppercase()))
+        bridgeCard.addView(
             sectionDescription(getString(R.string.connect_daymark_instructions)),
-            spaced()
+            topSpace(6)
         )
+        bridgeCard.addView(fieldLabel(getString(R.string.bearer_token_label)), topSpace(10))
         daymarkTokenField = editField(getString(R.string.daymark_token_hint), saved.daymarkToken, password = true)
-        content.addView(daymarkTokenField, smallSpacing())
+        bridgeCard.addView(daymarkTokenField, topSpace(4))
+        content.addView(bridgeCard, topSpace(14))
 
-        statusText = sectionDescription("")
-        content.addView(statusText, spaced())
-        preferencesError?.let(::showStatus)
-
+        // Primary CTA + balanced secondary actions + low-emphasis diagnostics
         content.addView(
-            actionButton(getString(R.string.save_settings)) { saveConfiguration()?.let { showStatus(getString(R.string.settings_saved)) } },
-            spaced()
-        )
-        content.addView(
-            actionButton(getString(R.string.test_model_connection)) { testModelConnection() },
-            smallSpacing()
-        )
-        content.addView(
-            actionButton(getString(R.string.test_daymark_connection)) { testDaymarkConnection() },
-            smallSpacing()
-        )
-        content.addView(
-            actionButton(getString(R.string.start_floating_assistant)) {
-                val config = saveConfiguration() ?: return@actionButton
+            primaryButton(getString(R.string.start_floating_assistant)) {
+                val config = saveConfiguration() ?: return@primaryButton
                 if (config.daymarkToken.isBlank()) {
                     showStatus(getString(R.string.daymark_token_required))
-                    return@actionButton
+                    return@primaryButton
                 }
                 startOverlayPending = true
+                notificationPermissionRequested = false
+                permissionRequestInFlight = false
                 overlayPermissionRequested = false
+                overlaySettingsInFlight = false
                 startOverlayWhenReady()
             },
-            spaced()
+            topSpace(18)
         )
-        content.addView(
-            actionButton(getString(R.string.stop_floating_assistant)) {
+
+        val saveStopRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        saveStopRow.addView(
+            secondaryButton(getString(R.string.save_settings)) { saveConfiguration() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
+        )
+        saveStopRow.addView(
+            secondaryButton(getString(R.string.stop_floating_assistant)) {
+                startOverlayPending = false
                 stopService(Intent(this, FloatingAssistantService::class.java))
                 showStatus(getString(R.string.floating_assistant_stopped))
             },
-            smallSpacing()
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(5) }
         )
+        content.addView(saveStopRow, topSpace(10))
+
+        val diagnosticsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        diagnosticsRow.addView(
+            textAction(getString(R.string.test_model_connection)) { testModelConnection() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
+        )
+        diagnosticsRow.addView(
+            textAction(getString(R.string.test_daymark_connection)) { testDaymarkConnection() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }
+        )
+        content.addView(diagnosticsRow, topSpace(10))
+
         content.addView(
-            sectionDescription(getString(R.string.shortcut_help)),
-            spaced()
+            sectionDescription(getString(R.string.shortcut_help)).apply {
+                textSize = 12f
+                gravity = Gravity.CENTER_HORIZONTAL
+            },
+            topSpace(14)
         )
-        updateModeFields(saved.mode)
+
+        preferencesError?.let(::showStatus)
+        updateModeFields(selectedMode)
+    }
+
+    private fun switchMode(mode: ModelMode) {
+        selectedMode = mode
+        updateModeFields(mode)
+        val currentUrl = baseUrlField.text.toString().trim()
+        if (
+            mode == ModelMode.LOCAL &&
+            (currentUrl.isBlank() || currentUrl == CompanionConfig.DEFAULT_API_URL)
+        ) {
+            baseUrlField.setText(CompanionConfig.DEFAULT_LOCAL_URL)
+        } else if (
+            mode == ModelMode.API &&
+            (currentUrl.isBlank() || currentUrl == CompanionConfig.DEFAULT_LOCAL_URL)
+        ) {
+            baseUrlField.setText(CompanionConfig.DEFAULT_API_URL)
+        }
+    }
+
+    private fun validateConfigFields(config: CompanionConfig): String? = when {
+        !CompanionPreferences.isAllowedModelUrl(config.mode, config.baseUrl) ->
+            getString(
+                if (config.mode == ModelMode.LOCAL) {
+                    R.string.local_url_must_be_loopback
+                } else {
+                    R.string.api_url_must_be_https_or_loopback
+                }
+            )
+        config.modelName.isBlank() -> getString(R.string.model_id_required)
+        config.mode == ModelMode.API && config.apiKey.isBlank() -> getString(R.string.api_key_required)
+        else -> null
     }
 
     private fun saveConfiguration(): CompanionConfig? {
-        val mode = if (modelModeGroup.checkedRadioButtonId == ID_LOCAL_MODE) {
-            ModelMode.LOCAL
-        } else {
-            ModelMode.API
-        }
         val config = CompanionConfig(
-            mode = mode,
+            mode = selectedMode,
             baseUrl = baseUrlField.text.toString().trim(),
             modelName = modelField.text.toString().trim(),
-            apiKey = apiKeyField.text.toString(),
+            apiKey = apiKeyField.text.toString().trim(),
             daymarkToken = daymarkTokenField.text.toString().trim()
         )
-        if (!CompanionPreferences.isAllowedModelUrl(config.mode, config.baseUrl)) {
-            showStatus(
-                getString(
-                    if (mode == ModelMode.LOCAL) {
-                        R.string.local_url_must_be_loopback
-                    } else {
-                        R.string.api_url_must_be_https_or_loopback
-                    }
-                )
-            )
-            return null
-        }
-        if (config.modelName.isBlank()) {
-            showStatus(getString(R.string.model_id_required))
-            return null
-        }
-        if (config.mode == ModelMode.API && config.apiKey.isBlank()) {
-            showStatus(getString(R.string.api_key_required))
+        validateConfigFields(config)?.let { validationError ->
+            showStatus(validationError)
             return null
         }
         return try {
@@ -256,11 +454,12 @@ class MainActivity : Activity() {
 
     private fun testModelConnection() {
         val config = saveConfiguration() ?: return
+        val appContext = applicationContext
         showStatus(getString(R.string.model_connection_testing))
         backgroundExecutor.execute {
             val result = runCatching {
                 CompanionLlmClient(config) {
-                    DaymarkBridgeClient(this, config.daymarkToken)
+                    DaymarkBridgeClient(appContext, config.daymarkToken)
                 }.testModel()
             }
             runOnUiThread {
@@ -276,10 +475,11 @@ class MainActivity : Activity() {
             showStatus(getString(R.string.daymark_token_required))
             return
         }
+        val appContext = applicationContext
         showStatus(getString(R.string.daymark_connection_testing))
         backgroundExecutor.execute {
             val result = runCatching {
-                DaymarkBridgeClient(this, config.daymarkToken).listTools()
+                DaymarkBridgeClient(appContext, config.daymarkToken).listTools()
             }
             runOnUiThread {
                 result.onSuccess { tools ->
@@ -307,6 +507,11 @@ class MainActivity : Activity() {
             showStatus(error.message ?: "Saved credentials could not be read.")
             return
         }
+        validateConfigFields(config)?.let { validationError ->
+            startOverlayPending = false
+            showStatus(validationError)
+            return
+        }
         if (config.daymarkToken.isBlank()) {
             startOverlayPending = false
             showStatus(getString(R.string.daymark_token_required))
@@ -317,6 +522,7 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             !notificationPermissionRequested
         ) {
+            permissionRequestInFlight = true
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
             return
         }
@@ -326,75 +532,214 @@ class MainActivity : Activity() {
     private fun openOverlayPermissionOrStart() {
         if (!Settings.canDrawOverlays(this)) {
             if (overlayPermissionRequested) {
+                startOverlayPending = false
                 showStatus(getString(R.string.overlay_permission_required))
                 return
             }
             overlayPermissionRequested = true
-            val permissionIntent = Intent(
+            overlaySettingsInFlight = true
+            val packageScopedIntent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
             )
-            startActivity(permissionIntent)
+            val intentToLaunch = if (packageScopedIntent.resolveActivity(packageManager) != null) {
+                packageScopedIntent
+            } else {
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+            }
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(intentToLaunch, REQUEST_OVERLAY_PERMISSION)
+            } catch (_: Exception) {
+                overlaySettingsInFlight = false
+                startOverlayPending = false
+                showStatus(getString(R.string.overlay_permission_required))
+            }
             return
         }
         startOverlayPending = false
         startForegroundService(Intent(this, FloatingAssistantService::class.java).apply {
             action = FloatingAssistantService.ACTION_SHOW
+            putExtra(
+                FloatingAssistantService.EXTRA_START_COLLAPSED,
+                OverlayPreferences.read(this@MainActivity).startMinimized
+            )
         })
         finish()
     }
 
     private fun updateModeFields(mode: ModelMode) {
+        val localActive = mode == ModelMode.LOCAL
+        localModeButton.apply {
+            background = if (localActive) {
+                palette.roundedBox(palette.surface, palette.outline, dp(9).toFloat(), dp(1))
+            } else {
+                null
+            }
+            setTextColor(if (localActive) palette.primary else palette.mutedInk)
+            typeface = if (localActive) fonts.semiBold else fonts.regular
+        }
+        apiModeButton.apply {
+            background = if (!localActive) {
+                palette.roundedBox(palette.surface, palette.outline, dp(9).toFloat(), dp(1))
+            } else {
+                null
+            }
+            setTextColor(if (!localActive) palette.primary else palette.mutedInk)
+            typeface = if (!localActive) fonts.semiBold else fonts.regular
+        }
         apiKeyLabel.visibility = if (mode == ModelMode.API) View.VISIBLE else View.GONE
         apiKeyField.visibility = if (mode == ModelMode.API) View.VISIBLE else View.GONE
+    }
+
+    private fun paperCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = palette.roundedBox(palette.surface, palette.outline, dp(18).toFloat(), dp(1))
+        setPadding(dp(16), dp(15), dp(16), dp(16))
+    }
+
+    private fun eyebrowLabel(value: String): TextView = TextView(this).apply {
+        text = value
+        textSize = 11f
+        letterSpacing = 0.08f
+        typeface = fonts.semiBold
+        setTextColor(palette.primary)
+    }
+
+    private fun fieldLabel(value: String): TextView = TextView(this).apply {
+        text = value
+        textSize = 12f
+        typeface = fonts.medium
+        setTextColor(palette.mutedInk)
+    }
+
+    private fun hairlineDivider(): View = View(this).apply {
+        setBackgroundColor(palette.outline)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+    }
+
+    /** A segmented row of mutually exclusive options that redraws itself when one is picked. */
+    private fun <T> optionRow(options: List<Pair<T, String>>, current: () -> T, onSelect: (T) -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(12).toFloat(), dp(1))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        val tabs = options.map { (value, label) ->
+            value to segmentedTab(label) {}.also { tab ->
+                row.addView(tab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+        }
+        fun render() {
+            val selectedValue = current()
+            tabs.forEach { (value, tab) ->
+                val selected = value == selectedValue
+                tab.background = if (selected) palette.roundedBox(palette.surface, palette.outline, dp(9).toFloat(), dp(1)) else null
+                tab.setTextColor(if (selected) palette.primary else palette.mutedInk)
+                tab.typeface = if (selected) fonts.semiBold else fonts.regular
+            }
+        }
+        tabs.forEach { (value, tab) ->
+            tab.setOnClickListener {
+                onSelect(value)
+                render()
+            }
+        }
+        render()
+        return row
+    }
+
+    private fun segmentedTab(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        text = label
+        textSize = 13f
+        typeface = fonts.medium
+        gravity = Gravity.CENTER
+        minHeight = dp(36)
+        setPadding(dp(8), dp(7), dp(8), dp(7))
+        setOnClickListener { onClick() }
     }
 
     private fun editField(hintText: String, value: String, password: Boolean = false): EditText =
         EditText(this).apply {
             hint = hintText
+            setHintTextColor(palette.mutedInk)
+            setTextColor(palette.ink)
             setText(value)
-            textSize = 16f
+            textSize = 14f
+            typeface = fonts.regular
+            minHeight = dp(46)
+            background = palette.roundedBox(palette.canvas, palette.outline, dp(12).toFloat(), dp(1))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             if (password) {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             }
             layoutParams = matchWrap()
         }
 
-    private fun sectionTitle(value: String): TextView =
-        TextView(this).apply {
-            text = value
-            textSize = 19f
-            setTextColor(Color.rgb(47, 49, 78))
-            setPadding(0, dp(18), 0, dp(4))
-        }
-
     private fun sectionDescription(value: String): TextView =
         TextView(this).apply {
             text = value
-            textSize = 14f
-            setTextColor(Color.rgb(85, 88, 110))
+            textSize = 13f
+            typeface = fonts.regular
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(palette.mutedInk)
         }
 
-    private fun actionButton(label: String, action: () -> Unit): Button =
+    private fun primaryButton(label: String, action: () -> Unit): Button =
         Button(this).apply {
             text = label
+            isAllCaps = false
+            textSize = 15f
+            typeface = fonts.semiBold
+            setTextColor(palette.onPrimary)
+            background = palette.roundedBox(palette.primary, null, dp(14).toFloat(), 0)
+            stateListAnimator = null
+            minHeight = dp(50)
             setOnClickListener { action() }
             layoutParams = matchWrap()
         }
 
+    private fun secondaryButton(label: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 13.5f
+            typeface = fonts.medium
+            setTextColor(palette.ink)
+            background = palette.roundedBox(palette.surface, palette.outline, dp(12).toFloat(), dp(1))
+            stateListAnimator = null
+            minHeight = dp(44)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener { action() }
+            layoutParams = matchWrap()
+        }
+
+    private fun textAction(label: String, action: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 12.5f
+            typeface = fonts.medium
+            setTextColor(palette.primary)
+            gravity = Gravity.CENTER
+            minHeight = dp(38)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setOnClickListener { action() }
+        }
+
     private fun showStatus(value: String) {
-        if (::statusText.isInitialized) statusText.text = value
+        if (::statusText.isInitialized) {
+            statusText.text = value
+            statusCard.visibility = if (value.isBlank()) View.GONE else View.VISIBLE
+            statusCard.alpha = 0f
+            statusCard.animate().alpha(1f).setDuration(150L).start()
+        }
     }
 
     private fun matchWrap(): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
-    private fun spaced(): LinearLayout.LayoutParams = matchWrap().apply {
-        topMargin = dp(12)
-    }
-
-    private fun smallSpacing(): LinearLayout.LayoutParams = matchWrap().apply {
-        topMargin = dp(4)
+    private fun topSpace(dpValue: Int): LinearLayout.LayoutParams = matchWrap().apply {
+        topMargin = dp(dpValue)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -402,7 +747,7 @@ class MainActivity : Activity() {
     companion object {
         const val ACTION_START_ASSISTANT = "com.daymark.companion.action.START_ASSISTANT"
         private const val REQUEST_NOTIFICATIONS = 3001
-        private const val ID_LOCAL_MODE = 1101
-        private const val ID_API_MODE = 1102
+        private const val REQUEST_OVERLAY_PERMISSION = 3002
+        private const val OVERLAY_RECHECK_DELAY_MILLIS = 150L
     }
 }

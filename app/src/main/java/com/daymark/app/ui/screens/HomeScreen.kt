@@ -1,6 +1,9 @@
 package com.daymark.app.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,12 +16,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Event
@@ -28,17 +31,18 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,14 +63,15 @@ import com.daymark.app.ui.greetingForHour
 import com.daymark.app.ui.remainingLabel
 import com.daymark.app.ui.components.DaymarkMark
 import com.daymark.app.ui.components.EmptyState
+import com.daymark.app.ui.components.HeaderIconAction
 import com.daymark.app.ui.components.ProgressRing
-import com.daymark.app.ui.components.ScreenHeader
 import com.daymark.app.ui.components.SectionHeading
 import com.daymark.app.ui.components.SoftCard
 import com.daymark.app.ui.components.TaskRow
 import com.daymark.app.ui.components.TinyPill
+import com.daymark.app.ui.theme.LocalDaymarkDesign
+import com.daymark.app.ui.theme.Motion
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import com.daymark.app.ui.rememberDaymarkNow
 
@@ -92,6 +97,7 @@ fun HomeScreen(
     dashboard: List<DashboardConfigurationEntity>,
     preferences: UserPreferencesEntity,
     onSearch: () -> Unit,
+    onAskAi: (() -> Unit)? = null,
     onOpenTasks: () -> Unit,
     onOpenSchedule: () -> Unit,
     onOpenGoals: () -> Unit,
@@ -170,6 +176,7 @@ fun HomeScreen(
             .filter { it.isVisible }
     }
 
+    val design = LocalDaymarkDesign.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
@@ -181,16 +188,52 @@ fun HomeScreen(
                     DaymarkMark(size = 34.dp)
                     Spacer(Modifier.size(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("DAYMARK", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, letterSpacing = 1.15.sp)
-                        Text("A little more in hand", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "DAYMARK",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            letterSpacing = 1.6.sp
+                        )
+                        Text(
+                            "A little more in hand",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    androidx.compose.material3.IconButton(onClick = onSearch) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Search Daymark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (onAskAi != null) {
+                        HeaderIconAction(contentDescription = "Ask AI", onClick = onAskAi) {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.size(8.dp))
+                    }
+                    HeaderIconAction(contentDescription = "Search Daymark", onClick = onSearch) {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
-                Spacer(Modifier.height(18.dp))
-                Text(formatLongDate(todayEpoch), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(14.dp))
+                if (design.useHairlineBorders) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                    Spacer(Modifier.height(14.dp))
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                }
+                Text(
+                    formatLongDate(todayEpoch).uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    letterSpacing = 1.2.sp
+                )
+                Spacer(Modifier.height(5.dp))
                 val greeting = greetingForHour()
                 val name = preferences.displayName.trim()
                 Text(
@@ -199,7 +242,12 @@ fun HomeScreen(
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Text("A calm place to keep the day in view.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "A calm place to keep the day in view.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -276,7 +324,7 @@ fun HomeScreen(
                         SectionHeading("Today’s tasks", "See all", onOpenTasks)
                         if (todayOpen.isEmpty() && completedToday.isEmpty()) {
                             SoftCard(modifier = Modifier.fillMaxWidth()) {
-                                EmptyState("Your day is clear.", "Add a task when something needs a place in your day.", "Add a task", onCreateTask, modifier = Modifier.padding(0.dp), symbol = "✓")
+                                EmptyState("Your day is clear.", "Add a task when something needs a place in your day.", modifier = Modifier.padding(0.dp), actionLabel = "Add a task", onAction = onCreateTask, symbol = "✓")
                             }
                         } else {
                             val visible = (todayOpen + completedToday.filter { done -> todayOpen.none { it.id == done.id } })
@@ -301,7 +349,7 @@ fun HomeScreen(
                         SoftCard(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 upcomingDeadlines.forEachIndexed { index, deadline ->
-                                    DeadlineRow(deadline, onClick = { onOpenDeadline(deadline) })
+                                    DeadlineRow(deadline, todayEpoch, onClick = { onOpenDeadline(deadline) })
                                     if (index != upcomingDeadlines.lastIndex) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f))
                                 }
                             }
@@ -325,8 +373,13 @@ fun HomeScreen(
                                 }
                                 Text("${goal.progress}%", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                             }
+                            val animatedGoalProgress by animateFloatAsState(
+                                targetValue = goal.progress.coerceIn(0, 100) / 100f,
+                                animationSpec = Motion.standardTween(420),
+                                label = "HomeGoalProgress"
+                            )
                             androidx.compose.material3.LinearProgressIndicator(
-                                progress = { goal.progress.coerceIn(0, 100) / 100f },
+                                progress = { animatedGoalProgress },
                                 modifier = Modifier.fillMaxWidth().padding(start = 17.dp, end = 17.dp, bottom = 17.dp).height(5.dp).clip(CircleShape),
                                 color = MaterialTheme.colorScheme.primary,
                                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f)
@@ -401,22 +454,30 @@ private fun HomeActionTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val design = LocalDaymarkDesign.current
     SoftCard(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(design.tileCorner),
         color = MaterialTheme.colorScheme.surface,
         onClick = onClick
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 11.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = .11f)),
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(design.tileCorner - 4.dp))
+                    .background(tint.copy(alpha = 0.11f))
+                    .then(
+                        if (design.useHairlineBorders) Modifier.border(1.dp, tint.copy(alpha = 0.22f), RoundedCornerShape(design.tileCorner - 4.dp))
+                        else Modifier
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
             }
             Text(
                 label,
@@ -438,65 +499,97 @@ private fun TodayProgressCard(
     overdueCount: Int,
     onClick: () -> Unit
 ) {
+    val design = LocalDaymarkDesign.current
     val tint = MaterialTheme.colorScheme.primary
-    val surfaceVar = MaterialTheme.colorScheme.surfaceVariant
-    Box(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(listOf(tint.copy(alpha = .14f), surfaceVar.copy(alpha = .72f))))
-            .clickable(onClick = onClick)
+    val warmTint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (design.useHairlineBorders) 0.45f else 0.72f)
+    SoftCard(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        onClick = onClick
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 19.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(warmTint, MaterialTheme.colorScheme.surface)))
+                .padding(horizontal = 18.dp, vertical = 18.dp)
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("TODAY, IN VIEW", style = MaterialTheme.typography.labelSmall, color = tint, letterSpacing = 1.1.sp)
-                Spacer(Modifier.height(7.dp))
-                Text(
-                    if (total == 0) "A little space to begin."
-                    else "$completed of $total complete",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TinyPill("$scheduledCount scheduled", tint = MaterialTheme.colorScheme.secondary)
-                    if (overdueCount > 0) TinyPill("$overdueCount overdue", tint = MaterialTheme.colorScheme.error)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "TODAY, IN VIEW",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tint,
+                        letterSpacing = 1.2.sp
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (total == 0) "A calm slate to begin."
+                        else "$completed of $total completed",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        if (total == 0) "Capture one thing worth keeping in front of you."
+                        else "${(progress * 100).toInt()}% of today’s tasks checked off",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                Spacer(Modifier.height(13.dp))
-                Text(
-                    if (total == 0) "Capture one thing worth remembering."
-                    else "${(progress * 100).toInt()}% of today’s tasks",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                ProgressRing(progress, modifier = Modifier.padding(start = 12.dp), label = "${(progress * 100).toInt()}%")
             }
-            ProgressRing(progress, modifier = Modifier.padding(start = 10.dp), label = "${(progress * 100).toInt()}%")
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            Spacer(Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TinyPill("$scheduledCount scheduled", tint = MaterialTheme.colorScheme.secondary)
+                if (overdueCount > 0) TinyPill("$overdueCount overdue", tint = MaterialTheme.colorScheme.error)
+                else TinyPill("On track", tint = MaterialTheme.colorScheme.tertiary)
+            }
         }
     }
 }
 
 @Composable
 private fun NextUpCard(item: NextItem, onClick: () -> Unit) {
+    val design = LocalDaymarkDesign.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeading("Next up")
-        SoftCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), onClick = onClick) {
+        SoftCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(47.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .10f)),
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(design.tileCorner - 2.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                        .then(
+                            if (design.useHairlineBorders) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), RoundedCornerShape(design.tileCorner - 2.dp))
+                            else Modifier
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(if (item.type == "On your schedule") Icons.Rounded.Event else Icons.Rounded.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(
+                        if (item.type == "On your schedule") Icons.Rounded.Event else Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
                 Spacer(Modifier.size(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(item.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(item.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(formatTime(item.time), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(item.type, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
@@ -505,8 +598,7 @@ private fun NextUpCard(item: NextItem, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DeadlineRow(deadline: DeadlineEntity, onClick: () -> Unit) {
-    val today = LocalDate.now().toEpochDay()
+private fun DeadlineRow(deadline: DeadlineEntity, todayEpoch: Long, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -518,9 +610,9 @@ private fun DeadlineRow(deadline: DeadlineEntity, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(deadline.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (deadline.dueEpochDay < today) remainingLabel(deadline.dueEpochDay, deadline.dueMinuteOfDay) else formatDay(deadline.dueEpochDay),
+                if (deadline.dueEpochDay < todayEpoch) remainingLabel(deadline.dueEpochDay, deadline.dueMinuteOfDay) else formatDay(deadline.dueEpochDay),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (deadline.dueEpochDay < today) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (deadline.dueEpochDay < todayEpoch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Text(formatTime(deadline.dueMinuteOfDay), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

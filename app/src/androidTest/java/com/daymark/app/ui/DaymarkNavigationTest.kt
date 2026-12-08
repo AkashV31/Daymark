@@ -20,15 +20,15 @@ class DaymarkNavigationTest {
         composeRule.onNodeWithText("DAYMARK").assertIsDisplayed()
         composeRule.onAllNodesWithText("Schedule").onFirst().performClick()
         composeRule.onAllNodesWithText("Notes").onFirst().performClick()
-        composeRule.onNodeWithText("Capture an idea before it disappears.").assertIsDisplayed()
+        composeRule.onNodeWithText("Ideas, details and things to keep").assertIsDisplayed()
     }
 
     @Test fun moreHubGroupingAndBackNavigation() {
         composeRule.onAllNodesWithText("More").onFirst().performClick()
-        composeRule.onNodeWithText("PLAN").assertIsDisplayed()
+        composeRule.onNodeWithText("Plan & focus").assertIsDisplayed()
         composeRule.onNodeWithText("Goals").performClick()
-        composeRule.onNodeWithText("Goals in motion").assertIsDisplayed()
+        composeRule.onNodeWithText("Something worth moving toward").assertIsDisplayed()
         composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        composeRule.onNodeWithText("PLAN").assertIsDisplayed()
+        composeRule.onNodeWithText("Plan & focus").assertIsDisplayed()
     }
 }

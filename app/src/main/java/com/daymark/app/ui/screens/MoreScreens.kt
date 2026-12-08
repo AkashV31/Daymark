@@ -1,5 +1,7 @@
 package com.daymark.app.ui.screens
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,20 +25,23 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,23 +54,20 @@ import com.daymark.app.data.TaskCompletionEntity
 import com.daymark.app.data.TaskEntity
 import com.daymark.app.domain.CompletionInsights
 import com.daymark.app.ui.formatDay
+import com.daymark.app.ui.rememberDaymarkNow
 import com.daymark.app.ui.remainingLabel
 import com.daymark.app.ui.MoreDestination
 import com.daymark.app.ui.components.EmptyState
-import com.daymark.app.ui.components.PrimaryAction
 import com.daymark.app.ui.components.ScreenHeader
 import com.daymark.app.ui.components.SectionHeading
 import com.daymark.app.ui.components.SoftCard
 import com.daymark.app.ui.components.TinyPill
+import com.daymark.app.ui.theme.Motion
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
-
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material3.IconButton
-import androidx.compose.runtime.remember
 
 @Composable
 fun MoreHubScreen(onOpen: (MoreDestination) -> Unit) {
@@ -75,10 +77,12 @@ fun MoreHubScreen(onOpen: (MoreDestination) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(Modifier.padding(bottom = 4.dp)) {
+            Column(Modifier.padding(bottom = 6.dp)) {
                 Text("More of your day", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(4.dp))
                 Text("Keep your plans, learning and settings in one quiet place.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
             }
         }
         item { SectionHeading("Plan & focus") }
@@ -128,7 +132,7 @@ fun MoreHubScreen(onOpen: (MoreDestination) -> Unit) {
                     Spacer(Modifier.size(11.dp))
                     Column {
                         Text("Private by default", style = MaterialTheme.typography.titleSmall)
-                        Text("Your planner data stays on this device. The optional agent bridge shares task access with devices on your Wi-Fi while enabled.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Your planner data stays on this device. AI access (in-app assistant, companion app, MCP bridge) is off until you turn it on, and the MCP bridge stays on this phone unless you allow Wi-Fi access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -191,7 +195,7 @@ fun GoalsScreen(
     onOpen: (GoalEntity) -> Unit,
     onDelete: ((GoalEntity) -> Unit)? = null
 ) {
-    val today = LocalDate.now().toEpochDay()
+    val today = rememberDaymarkNow().toLocalDate().toEpochDay()
     val activityDaysByGoal = remember(activities) {
         activities.groupBy { it.goalId }
             .mapValues { (_, rows) -> rows.mapTo(mutableSetOf()) { it.activityEpochDay } }
@@ -199,7 +203,7 @@ fun GoalsScreen(
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Goals", "Something worth moving toward", onBack = onBack)
         if (goals.isEmpty()) {
-            EmptyState("Define something worth moving toward.", "Goals can be milestones, intentions or longer outcomes—not just numbers.", "Create a goal", onAdd, Modifier.weight(1f), "✧")
+            EmptyState("Define something worth moving toward.", "Goals can be milestones, intentions or longer outcomes—not just numbers.", modifier = Modifier.weight(1f), actionLabel = "Create a goal", onAction = onAdd, symbol = "✧")
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 6.dp, 18.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 item { SectionHeading("In motion", "New goal", onAdd) }
@@ -225,8 +229,13 @@ fun GoalsScreen(
                                 }
                             }
                             Spacer(Modifier.height(13.dp))
+                            val animatedGoalProgress by animateFloatAsState(
+                                targetValue = goal.progress.coerceIn(0, 100) / 100f,
+                                animationSpec = Motion.standardTween(420),
+                                label = "GoalProgressBar"
+                            )
                             androidx.compose.material3.LinearProgressIndicator(
-                                progress = { goal.progress.coerceIn(0, 100) / 100f },
+                                progress = { animatedGoalProgress },
                                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                                 color = MaterialTheme.colorScheme.primary,
                                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = .11f)
@@ -254,7 +263,7 @@ fun ProjectsScreen(
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Projects", "Plans with more than one step", onBack = onBack)
         if (projects.isEmpty()) {
-            EmptyState("Start with the next small step.", "Projects keep related tasks and milestones together, without adding project-management overhead.", "Create a project", onAdd, Modifier.weight(1f), "⌁")
+            EmptyState("Start with the next small step.", "Projects keep related tasks and milestones together, without adding project-management overhead.", modifier = Modifier.weight(1f), actionLabel = "Create a project", onAction = onAdd, symbol = "⌁")
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 6.dp, 18.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { SectionHeading("Your projects", "New project", onAdd) }
@@ -295,7 +304,7 @@ fun CoursesScreen(
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Learning", "Courses, skills and programs", onBack = onBack)
         if (courses.isEmpty()) {
-            EmptyState("Your learning space is ready.", "Keep an online course, certification or self-learning plan here. It works just as well offline.", "Add a course", onAdd, Modifier.weight(1f), "⌑")
+            EmptyState("Your learning space is ready.", "Keep an online course, certification or self-learning plan here. It works just as well offline.", modifier = Modifier.weight(1f), actionLabel = "Add a course", onAction = onAdd, symbol = "⌑")
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 6.dp, 18.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { SectionHeading("Learning in progress", "Add course", onAdd) }
@@ -320,8 +329,13 @@ fun CoursesScreen(
                                 }
                             }
                             Spacer(Modifier.height(12.dp))
+                            val animatedCourseProgress by animateFloatAsState(
+                                targetValue = course.progress.coerceIn(0, 100) / 100f,
+                                animationSpec = Motion.standardTween(420),
+                                label = "CourseProgressBar"
+                            )
                             androidx.compose.material3.LinearProgressIndicator(
-                                progress = { course.progress.coerceIn(0, 100) / 100f },
+                                progress = { animatedCourseProgress },
                                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                                 color = MaterialTheme.colorScheme.primary,
                                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f)
@@ -344,7 +358,7 @@ fun DeadlinesScreen(
     onComplete: (DeadlineEntity) -> Unit,
     onDelete: ((DeadlineEntity) -> Unit)? = null
 ) {
-    val today = LocalDate.now().toEpochDay()
+    val today = rememberDaymarkNow().toLocalDate().toEpochDay()
     val active = remember(deadlines) {
         deadlines.filter { it.status != "COMPLETED" && !it.archived }.sortedBy { it.dueEpochDay }
     }
@@ -353,17 +367,17 @@ fun DeadlinesScreen(
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Deadlines", "Dates that deserve a little room", onBack = onBack)
         if (active.isEmpty()) {
-            EmptyState("Nothing pressing right now.", "Add an assignment, application, payment or personal commitment when a date matters.", "Add a deadline", onAdd, Modifier.weight(1f), "⚑")
+            EmptyState("Nothing pressing right now.", "Add an assignment, application, payment or personal commitment when a date matters.", modifier = Modifier.weight(1f), actionLabel = "Add a deadline", onAction = onAdd, symbol = "⚑")
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 6.dp, 18.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { SectionHeading("Open deadlines", "Add deadline", onAdd) }
                 if (overdue.isNotEmpty()) {
                     item { Text("OVERDUE · ${overdue.size}", modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, letterSpacing = .8f.sp) }
-                    items(overdue, key = { it.id }) { deadline -> DeadlineCard(deadline, true, onOpen, onComplete, onDelete?.let { { it(deadline) } }, modifier = Modifier.animateItem()) }
+                    items(overdue, key = { it.id }) { deadline -> DeadlineCard(deadline, true, onOpen, onComplete, modifier = Modifier.animateItem(), onDelete = onDelete?.let { { it(deadline) } }) }
                 }
                 if (upcoming.isNotEmpty()) {
                     item { Text("UPCOMING · ${upcoming.size}", modifier = Modifier.padding(top = 7.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = .8f.sp) }
-                    items(upcoming, key = { it.id }) { deadline -> DeadlineCard(deadline, false, onOpen, onComplete, onDelete?.let { { it(deadline) } }, modifier = Modifier.animateItem()) }
+                    items(upcoming, key = { it.id }) { deadline -> DeadlineCard(deadline, false, onOpen, onComplete, modifier = Modifier.animateItem(), onDelete = onDelete?.let { { it(deadline) } }) }
                 }
             }
         }
@@ -376,8 +390,8 @@ private fun DeadlineCard(
     overdue: Boolean,
     onOpen: (DeadlineEntity) -> Unit,
     onComplete: (DeadlineEntity) -> Unit,
-    onDelete: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDelete: (() -> Unit)? = null
 ) {
     SoftCard(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), onClick = { onOpen(deadline) }) {
         Column(Modifier.padding(16.dp)) {
@@ -425,7 +439,7 @@ fun InsightsScreen(
     activities: List<GoalActivityEntity>,
     onBack: () -> Unit
 ) {
-    val today = LocalDate.now()
+    val today = rememberDaymarkNow().toLocalDate()
     val start = today.minusDays(6)
     val insights = remember(tasks, completions, goals, activities, today) {
         val weekly = CompletionInsights.lastSevenDays(completions, today, ZoneId.systemDefault())
@@ -464,11 +478,16 @@ fun InsightsScreen(
                         Spacer(Modifier.height(17.dp))
                         Row(Modifier.fillMaxWidth().height(116.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                             insights.daily.forEach { (date, count) ->
+                                val barHeight by animateDpAsState(
+                                    targetValue = (18 + 63f * count / insights.maxValue).dp,
+                                    animationSpec = Motion.standardTween(420),
+                                    label = "InsightsBarHeight"
+                                )
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom, modifier = Modifier.weight(1f)) {
                                     Text(if (count == 0) "" else count.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(Modifier.height(5.dp))
                                     Box(
-                                        Modifier.width(18.dp).height((18 + 63f * count / insights.maxValue).dp).clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
+                                        Modifier.width(18.dp).height(barHeight).clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
                                             .background(MaterialTheme.colorScheme.primary.copy(alpha = if (date == insights.mostProductive) .95f else .48f))
                                     )
                                     Spacer(Modifier.height(7.dp))

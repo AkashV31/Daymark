@@ -1,8 +1,14 @@
 package com.daymark.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,13 +24,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,33 +44,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.daymark.app.R
 import com.daymark.app.data.TaskEntity
 import com.daymark.app.ui.formatDay
 import com.daymark.app.ui.formatTime
-
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextDecoration
-import com.daymark.app.R
+import com.daymark.app.ui.theme.LocalDaymarkDesign
 
 @Composable
-fun DaymarkMark(modifier: Modifier = Modifier, size: Dp = 38.dp) {
+fun DaymarkMark(modifier: Modifier = Modifier, size: Dp = 36.dp) {
     Image(
         painter = painterResource(id = R.drawable.ic_daymark_mark),
         contentDescription = null,
@@ -71,35 +77,102 @@ fun DaymarkMark(modifier: Modifier = Modifier, size: Dp = 38.dp) {
 }
 
 @Composable
+fun HeaderIconAction(
+    contentDescription: String,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    icon: @Composable () -> Unit
+) {
+    val design = LocalDaymarkDesign.current
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .size(38.dp)
+            .semantics { this.contentDescription = contentDescription },
+        shape = CircleShape,
+        color = if (design.useHairlineBorders) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = if (design.useHairlineBorders) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            icon()
+        }
+    }
+}
+
+@Composable
 fun ScreenHeader(
     title: String,
     subtitle: String? = null,
     onSearch: (() -> Unit)? = null,
+    onAskAi: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.size(42.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
+    val design = LocalDaymarkDesign.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) {
+                HeaderIconAction(contentDescription = "Back", onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
             }
-            Spacer(Modifier.width(6.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (trailing != null) trailing()
+            if (onAskAi != null) {
+                Spacer(Modifier.width(8.dp))
+                HeaderIconAction(contentDescription = "Ask AI", onClick = onAskAi) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            if (onSearch != null) {
+                Spacer(Modifier.width(8.dp))
+                HeaderIconAction(contentDescription = "Search Daymark", onClick = onSearch) {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) {
-                Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (trailing != null) trailing()
-        if (onSearch != null) {
-            IconButton(onClick = onSearch, modifier = Modifier.size(44.dp).semantics { contentDescription = "Search Daymark" }) {
-                Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        if (design.useHairlineBorders) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+            )
         }
     }
 }
@@ -107,16 +180,26 @@ fun ScreenHeader(
 @Composable
 fun SectionHeading(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
         if (actionLabel != null && onAction != null) {
             Text(
                 actionLabel,
                 color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onAction).padding(horizontal = 8.dp, vertical = 6.dp)
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
             )
         }
     }
@@ -125,19 +208,24 @@ fun SectionHeading(title: String, actionLabel: String? = null, onAction: (() -> 
 @Composable
 fun SoftCard(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(24.dp),
+    shape: RoundedCornerShape? = null,
     color: Color = MaterialTheme.colorScheme.surface,
-    border: Boolean = false,
+    border: Boolean? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val design = LocalDaymarkDesign.current
+    val resolvedShape = shape ?: RoundedCornerShape(design.cardCorner)
+    val showBorder = border ?: design.useHairlineBorders
     Surface(
-        modifier = modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = shape,
+        modifier = modifier.then(
+            if (onClick != null) Modifier.clip(resolvedShape).clickable(onClick = onClick) else Modifier
+        ),
+        shape = resolvedShape,
         color = color,
-        border = if (border) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)) else null,
-        shadowElevation = 1.dp,
-        tonalElevation = 1.dp
+        border = if (showBorder) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)) else null,
+        shadowElevation = design.cardShadowElevation,
+        tonalElevation = if (design.useHairlineBorders) 0.dp else 0.5.dp
     ) {
         Column(content = content)
     }
@@ -145,11 +233,13 @@ fun SoftCard(
 
 @Composable
 fun PrimaryAction(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val design = LocalDaymarkDesign.current
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.defaultMinSize(minHeight = 52.dp),
-        shape = RoundedCornerShape(17.dp),
+        modifier = modifier.defaultMinSize(minHeight = 50.dp),
+        shape = RoundedCornerShape(design.buttonCorner),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge)
@@ -158,10 +248,11 @@ fun PrimaryAction(label: String, modifier: Modifier = Modifier, enabled: Boolean
 
 @Composable
 fun SecondaryAction(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val design = LocalDaymarkDesign.current
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.defaultMinSize(minHeight = 48.dp),
-        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.defaultMinSize(minHeight = 46.dp),
+        shape = RoundedCornerShape(design.buttonCorner),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Text(label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge)
@@ -172,26 +263,47 @@ fun SecondaryAction(label: String, modifier: Modifier = Modifier, onClick: () ->
 fun EmptyState(
     title: String,
     message: String,
+    modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
     symbol: String = "✦"
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
-            modifier = Modifier.size(58.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)),
+            modifier = Modifier
+                .size(54.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(symbol, color = MaterialTheme.colorScheme.primary, fontSize = 25.sp, fontWeight = FontWeight.Medium)
+            Text(
+                symbol,
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.headlineSmall,
+                fontSize = 22.sp
+            )
         }
-        Spacer(Modifier.height(16.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
+        )
         Spacer(Modifier.height(6.dp))
-        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(18.dp))
             PrimaryAction(actionLabel, onClick = onAction)
@@ -202,34 +314,40 @@ fun EmptyState(
 @Composable
 fun ProgressRing(progress: Float, modifier: Modifier = Modifier, label: String? = null) {
     val primary = MaterialTheme.colorScheme.primary
+    val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
         label = "ProgressRingAnimation"
     )
-    Box(modifier = modifier.size(66.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(68.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(62.dp)) {
-            val stroke = 6.dp.toPx()
+            val stroke = 4.5.dp.toPx()
             drawArc(
-                color = primary.copy(alpha = 0.14f),
+                color = trackColor,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round),
+                style = Stroke(stroke, cap = StrokeCap.Round),
                 topLeft = Offset(stroke / 2, stroke / 2),
-                size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+                size = Size(size.width - stroke, size.height - stroke)
             )
             drawArc(
                 color = primary,
                 startAngle = -90f,
                 sweepAngle = 360f * animatedProgress,
                 useCenter = false,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round),
+                style = Stroke(stroke, cap = StrokeCap.Round),
                 topLeft = Offset(stroke / 2, stroke / 2),
-                size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+                size = Size(size.width - stroke, size.height - stroke)
             )
         }
-        Text(label ?: "${(animatedProgress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        Text(
+            label ?: "${(animatedProgress * 100).toInt()}%",
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
@@ -244,22 +362,76 @@ fun TaskRow(
     onDelete: (() -> Unit)? = null
 ) {
     val completed = task.status == "COMPLETED"
+    val targetColor = if (completed) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f) else MaterialTheme.colorScheme.onSurface
+    val animatedTitleColor by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = tween(durationMillis = 200),
+        label = "TaskTitleColor"
+    )
+    val checkFill by animateColorAsState(
+        targetValue = if (completed) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = tween(durationMillis = 180),
+        label = "TaskCheckFill"
+    )
+    val checkBorder by animateColorAsState(
+        targetValue = if (completed) {
+            MaterialTheme.colorScheme.primary
+        } else if (task.priority == "CRITICAL") {
+            MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
+        } else {
+            MaterialTheme.colorScheme.outline
+        },
+        animationSpec = tween(durationMillis = 180),
+        label = "TaskCheckBorder"
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (completed) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "TaskCheckScale"
+    )
+
     Row(
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onOpen).padding(horizontal = 4.dp, vertical = if (compact) 8.dp else 11.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 4.dp, vertical = if (compact) 7.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(
-            checked = completed,
-            onCheckedChange = { onToggle() },
-            modifier = Modifier.size(48.dp).semantics { contentDescription = if (completed) "Mark ${task.title} not complete" else "Complete ${task.title}" }
-        )
-        Spacer(Modifier.width(5.dp))
-        val targetColor = if (completed) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface
-        val animatedTitleColor by animateColorAsState(
-            targetValue = targetColor,
-            animationSpec = tween(durationMillis = 200),
-            label = "TaskTitleColor"
-        )
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(
+                    role = Role.Checkbox,
+                    onClick = onToggle
+                )
+                .semantics {
+                    contentDescription = if (completed) "Mark ${task.title} not complete" else "Complete ${task.title}"
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(21.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(checkFill)
+                    .border(1.5.dp, checkBorder, RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (checkScale > 0.05f) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .scale(checkScale)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(4.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 task.title,
@@ -276,20 +448,28 @@ fun TaskRow(
             }.joinToString(" · ")
             if (metadata.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
-                Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    metadata,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         PriorityMark(task.priority)
         if (onDelete != null) {
             IconButton(
                 onClick = onDelete,
-                modifier = Modifier.size(36.dp).semantics { contentDescription = "Delete ${task.title}" }
+                modifier = Modifier
+                    .size(34.dp)
+                    .semantics { contentDescription = "Delete ${task.title}" }
             ) {
                 Icon(
                     Icons.Rounded.DeleteOutline,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -304,10 +484,22 @@ fun PriorityMark(priority: String) {
         "HIGH" -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.primary
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, end = 6.dp)) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(color))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(start = 6.dp, end = 4.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.11f))
+            .border(1.dp, color.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp)
+    ) {
+        Box(Modifier.size(5.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(4.dp))
-        Text(if (priority == "CRITICAL") "Critical" else "High", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (priority == "CRITICAL") "Critical" else "High",
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
+            color = color
+        )
     }
 }
 
@@ -315,24 +507,15 @@ fun PriorityMark(priority: String) {
 fun TinyPill(text: String, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.primary) {
     Surface(
         modifier = modifier,
-        color = tint.copy(alpha = 0.10f),
+        color = tint.copy(alpha = 0.09f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.24f)),
         shape = RoundedCornerShape(50)
     ) {
-        Text(text, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = tint)
-    }
-}
-
-@Composable
-fun AddIconButton(onClick: () -> Unit, label: String = "Add") {
-    Surface(
-        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-            Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-        }
+        Text(
+            text,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = tint
+        )
     }
 }

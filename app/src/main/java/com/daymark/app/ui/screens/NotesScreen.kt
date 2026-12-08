@@ -1,6 +1,5 @@
 package com.daymark.app.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,17 +13,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,7 +31,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +49,7 @@ import androidx.compose.runtime.remember
 fun NotesScreen(
     notes: List<NoteEntity>,
     onSearch: () -> Unit,
+    onAskAi: (() -> Unit)? = null,
     onCreate: () -> Unit,
     onOpen: (NoteEntity) -> Unit,
     onDeleteNote: ((NoteEntity) -> Unit)? = null
@@ -63,15 +61,21 @@ fun NotesScreen(
         }.sortedWith(compareByDescending<NoteEntity> { it.isPinned }.thenByDescending { it.updatedAtMillis })
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Notes", "Ideas, details and things to keep", onSearch = onSearch)
+        ScreenHeader("Notes", "Ideas, details and things to keep", onSearch = onSearch, onAskAi = onAskAi)
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             placeholder = { Text("Find a note") },
             singleLine = true,
-            shape = RoundedCornerShape(17.dp)
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+            )
         )
         if (filtered.isEmpty()) {
             EmptyState(
@@ -92,13 +96,13 @@ fun NotesScreen(
                 if (pinned.isNotEmpty()) {
                     item("pinned-heading") { SectionLabel("PINNED") }
                     items(pinned, key = { it.id }) { note ->
-                        NoteCard(note, onClick = { onOpen(note) }, onDelete = onDeleteNote?.let { { it(note) } }, modifier = Modifier.animateItem())
+                        NoteCard(note, onClick = { onOpen(note) }, modifier = Modifier.animateItem(), onDelete = onDeleteNote?.let { { it(note) } })
                     }
                 }
                 if (recent.isNotEmpty()) {
                     item("recent-heading") { SectionLabel(if (pinned.isNotEmpty()) "RECENT" else "ALL NOTES") }
                     items(recent, key = { it.id }) { note ->
-                        NoteCard(note, onClick = { onOpen(note) }, onDelete = onDeleteNote?.let { { it(note) } }, modifier = Modifier.animateItem())
+                        NoteCard(note, onClick = { onOpen(note) }, modifier = Modifier.animateItem(), onDelete = onDeleteNote?.let { { it(note) } })
                     }
                 }
             }
@@ -112,7 +116,7 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun NoteCard(note: NoteEntity, onClick: () -> Unit, onDelete: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+private fun NoteCard(note: NoteEntity, onClick: () -> Unit, modifier: Modifier = Modifier, onDelete: (() -> Unit)? = null) {
     SoftCard(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(21.dp), onClick = onClick) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

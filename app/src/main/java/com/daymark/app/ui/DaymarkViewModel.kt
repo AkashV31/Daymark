@@ -30,8 +30,12 @@ import com.daymark.app.notifications.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,7 +61,14 @@ class DaymarkViewModel(
     val goals = repository.goals.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val completions = repository.completions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val goalActivities = repository.goalActivities.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val preferences = repository.preferences.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferencesEntity())
+    private val _preferencesLoaded = MutableStateFlow(false)
+    /** True once the stored preferences have been read; the splash screen waits on this so the
+     *  first frame already uses the saved theme instead of flashing the defaults. */
+    val preferencesLoaded: StateFlow<Boolean> = _preferencesLoaded.asStateFlow()
+    // Eagerly: theme and formatting read this on every screen, and it's a single row.
+    val preferences = repository.preferences
+        .onEach { _preferencesLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferencesEntity())
     val dashboard = repository.dashboard.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val sounds = repository.sounds.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val recurrenceRules = repository.observeRecurrenceRules().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -226,8 +237,6 @@ class DaymarkViewModel(
         )
     }
 
-    fun saveProject(project: ProjectEntity) = launchSafe { repository.saveProject(project) }
-
     fun saveProjectWithMilestones(project: ProjectEntity, milestones: List<MilestoneEntity>) = launchSafe {
         repository.saveProjectWithMilestones(project, milestones)
     }
@@ -240,8 +249,6 @@ class DaymarkViewModel(
             action = { repository.restoreProject(snapshot) }
         )
     }
-
-    fun saveCourse(course: CourseEntity) = launchSafe { repository.saveCourse(course) }
 
     fun saveCourseWithModules(course: CourseEntity, modules: List<CourseModuleEntity>) = launchSafe {
         repository.saveCourseWithModules(course, modules)
@@ -257,28 +264,8 @@ class DaymarkViewModel(
     }
 
     suspend fun getSubtasks(taskId: String): List<SubTaskEntity> = repository.getSubtasks(taskId)
-    fun observeSubtasks(taskId: String) = repository.observeSubtasks(taskId)
-    fun saveSubtask(subtask: SubTaskEntity) = launchSafe { repository.saveSubtask(subtask) }
-    fun toggleSubtask(id: String, completed: Boolean) = launchSafe { repository.toggleSubtask(id, completed) }
-    fun deleteSubtask(id: String) = launchSafe { repository.deleteSubtask(id) }
-    fun saveSubtasksForTask(taskId: String, subtasks: List<SubTaskEntity>) = launchSafe { repository.saveSubtasksForTask(taskId, subtasks) }
-
-    fun observeCourseModules(courseId: String) = repository.observeCourseModules(courseId)
     suspend fun getCourseModules(courseId: String): List<CourseModuleEntity> = repository.getCourseModules(courseId)
-    fun saveCourseModule(module: CourseModuleEntity) = launchSafe { repository.saveCourseModule(module) }
-    fun saveCourseModulesForCourse(courseId: String, modules: List<CourseModuleEntity>) = launchSafe { repository.saveCourseModulesForCourse(courseId, modules) }
-    fun toggleCourseModule(id: String, completed: Boolean) = launchSafe { repository.toggleCourseModule(id, completed) }
-    fun deleteCourseModule(id: String) = launchSafe { repository.deleteCourseModule(id) }
-
-    fun observeMilestonesForGoal(goalId: String) = repository.observeMilestonesForGoal(goalId)
-    fun observeMilestonesForProject(projectId: String) = repository.observeMilestonesForProject(projectId)
     suspend fun getMilestonesForProject(projectId: String): List<MilestoneEntity> = repository.getMilestonesForProject(projectId)
-    suspend fun getMilestonesForGoal(goalId: String): List<MilestoneEntity> = repository.getMilestonesForGoal(goalId)
-    fun saveMilestone(milestone: MilestoneEntity) = launchSafe { repository.saveMilestone(milestone) }
-    fun saveMilestonesForProject(projectId: String, milestones: List<MilestoneEntity>) = launchSafe { repository.saveMilestonesForProject(projectId, milestones) }
-    fun saveMilestonesForGoal(goalId: String, milestones: List<MilestoneEntity>) = launchSafe { repository.saveMilestonesForGoal(goalId, milestones) }
-    fun toggleMilestone(id: String, completed: Boolean) = launchSafe { repository.toggleMilestone(id, completed) }
-    fun deleteMilestone(id: String) = launchSafe { repository.deleteMilestone(id) }
 
     fun savePreferences(value: UserPreferencesEntity) = launchSafe { repository.savePreference(value) }
 

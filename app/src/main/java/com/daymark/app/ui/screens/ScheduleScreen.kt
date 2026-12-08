@@ -1,5 +1,11 @@
 package com.daymark.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,21 +21,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,18 +44,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.daymark.app.data.DeadlineEntity
 import com.daymark.app.data.EventEntity
 import com.daymark.app.data.RecurrenceRuleEntity
 import com.daymark.app.data.TaskEntity
 import com.daymark.app.data.UserPreferencesEntity
 import com.daymark.app.domain.RecurrenceEngine
-import com.daymark.app.ui.formatDay
 import com.daymark.app.ui.formatLongDate
 import com.daymark.app.ui.formatMonth
 import com.daymark.app.ui.formatTime
@@ -63,6 +61,7 @@ import com.daymark.app.ui.components.EmptyState
 import com.daymark.app.ui.components.ScreenHeader
 import com.daymark.app.ui.components.SoftCard
 import com.daymark.app.ui.components.TinyPill
+import com.daymark.app.ui.theme.Motion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
@@ -162,6 +161,7 @@ fun ScheduleScreen(
     preferences: UserPreferencesEntity,
     recurrenceRules: List<RecurrenceRuleEntity> = emptyList(),
     onSearch: () -> Unit,
+    onAskAi: (() -> Unit)? = null,
     onOpenTask: (TaskEntity) -> Unit,
     onOpenEvent: (EventEntity) -> Unit,
     onOpenDeadline: (DeadlineEntity) -> Unit
@@ -194,7 +194,9 @@ fun ScheduleScreen(
 
     val startDay = start.toEpochDay()
     val endDay = end.toEpochDay()
-    var projection by remember { mutableStateOf(ScheduleProjection(emptyList(), emptySet())) }
+    // First result is computed immediately so opening the tab doesn't flash an empty day;
+    // later updates are recomputed off the main thread.
+    var projection by remember { mutableStateOf(projectSchedule(tasks, events, deadlines, recurrenceRules, startDay, endDay)) }
     LaunchedEffect(tasks, events, deadlines, recurrenceRules, startDay, endDay) {
         projection = withContext(Dispatchers.Default) {
             projectSchedule(tasks, events, deadlines, recurrenceRules, startDay, endDay)
@@ -202,32 +204,63 @@ fun ScheduleScreen(
     }
     val rows = projection.rows
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Schedule", if (view == ScheduleView.AGENDA) "The next 30 days" else formatLongDate(selectedEpochDay), onSearch = onSearch)
+        ScreenHeader("Schedule", if (view == ScheduleView.AGENDA) "The next 30 days" else formatLongDate(selectedEpochDay), onSearch = onSearch, onAskAi = onAskAi)
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ScheduleView.entries.forEach { option ->
-                FilterChip(selected = view == option, onClick = { viewName = option.name }, label = { Text(option.label) })
+                val isSelected = view == option
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.11f) else MaterialTheme.colorScheme.surface,
+                    animationSpec = Motion.fastTween(140),
+                    label = "ScheduleViewBg"
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant,
+                    animationSpec = Motion.fastTween(140),
+                    label = "ScheduleViewBorder"
+                )
+                Surface(
+                    onClick = { viewName = option.name },
+                    shape = RoundedCornerShape(10.dp),
+                    color = bgColor,
+                    border = BorderStroke(1.dp, borderColor)
+                ) {
+                    Text(
+                        option.label,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
-        if (view == ScheduleView.MONTH) {
-            MonthCalendar(
-                month = selectedDate,
-                selected = selectedDate,
-                onSelect = { selectedEpochDay = it.toEpochDay() },
-                onPrevious = { selectedEpochDay = selectedDate.withDayOfMonth(1).minusMonths(1).toEpochDay() },
-                onNext = { selectedEpochDay = selectedDate.withDayOfMonth(1).plusMonths(1).toEpochDay() },
-                eventDays = projection.eventDays
-            )
-        } else if (view != ScheduleView.AGENDA) {
-            val stripStart = when (view) {
-                ScheduleView.DAY -> selectedDate.minusDays(3)
-                ScheduleView.THREE_DAYS -> selectedDate
-                ScheduleView.WEEK -> selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                else -> selectedDate
+        AnimatedContent(
+            targetState = view,
+            transitionSpec = {
+                fadeIn(Motion.fastTween(140)) togetherWith fadeOut(Motion.fastTween(100))
+            },
+            label = "ScheduleHeaderPicker"
+        ) { currentView ->
+            if (currentView == ScheduleView.MONTH) {
+                MonthCalendar(
+                    month = selectedDate,
+                    selected = selectedDate,
+                    onSelect = { selectedEpochDay = it.toEpochDay() },
+                    onPrevious = { selectedEpochDay = selectedDate.withDayOfMonth(1).minusMonths(1).toEpochDay() },
+                    onNext = { selectedEpochDay = selectedDate.withDayOfMonth(1).plusMonths(1).toEpochDay() },
+                    eventDays = projection.eventDays
+                )
+            } else if (currentView != ScheduleView.AGENDA) {
+                val stripStart = when (currentView) {
+                    ScheduleView.DAY -> selectedDate.minusDays(3)
+                    ScheduleView.THREE_DAYS -> selectedDate
+                    ScheduleView.WEEK -> selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    else -> selectedDate
+                }
+                DateStrip(stripStart, selectedEpochDay) { selectedEpochDay = it.toEpochDay() }
             }
-            DateStrip(stripStart, selectedEpochDay) { selectedEpochDay = it.toEpochDay() }
         }
 
         if (rows.isEmpty()) {
@@ -288,9 +321,14 @@ private fun DateStrip(start: LocalDate, selectedEpochDay: Long, onSelect: (Local
         (0..6).forEach { offset ->
             val date = start.plusDays(offset.toLong())
             val selected = date.toEpochDay() == selectedEpochDay
+            val bgColor by animateColorAsState(
+                targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                animationSpec = Motion.fastTween(160),
+                label = "DateStripBg"
+            )
             Column(
                 modifier = Modifier.width(47.dp).clip(RoundedCornerShape(17.dp))
-                    .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+                    .background(bgColor)
                     .clickable { onSelect(date) }
                     .padding(vertical = 9.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
