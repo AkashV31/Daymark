@@ -107,6 +107,18 @@ internal class ToolContext(
         return Link.To(id)
     }
 
+    /**
+     * Like [resolveLink] for new items: an unmatched name is skipped (noted in [warnings]) rather
+     * than failing the whole call. Ambiguous names still fail so the model asks which one.
+     */
+    suspend fun resolveLinkOrSkip(args: ToolArgs, key: String, warnings: MutableList<String>): String? = try {
+        (resolveLink(args, key) as? Link.To)?.id
+    } catch (failure: ToolFailure) {
+        if (failure.result.errorCode != "NOT_FOUND") throw failure
+        warnings += "No $key named \"${args.string(key)?.trim()}\" exists, so the task was saved without one."
+        null
+    }
+
     sealed interface Link {
         data object Unchanged : Link
         data object Clear : Link

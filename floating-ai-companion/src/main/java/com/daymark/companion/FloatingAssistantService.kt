@@ -299,6 +299,10 @@ class FloatingAssistantService : Service() {
         }
         currentConfig = config
         llmClient = createClient(config)
+        if (CompanionStyleStore.read(this) == CompanionThemeStyle.MATCH_DAYMARK) {
+            // Opens with the cached look; picks up Daymark theme changes for the next open.
+            actionWorker.execute { runCatching { DaymarkAppearanceStore.refresh(applicationContext, config.daymarkToken) } }
+        }
         palette = CompanionPalette.forContext(this)
         fonts = CompanionTypefaces.forContext(this)
         settings = OverlayPreferences.read(this)
@@ -948,7 +952,7 @@ class FloatingAssistantService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return Notification.Builder(this, NOTIFICATION_CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_companion)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(R.string.notification_description))
             .setContentIntent(showIntent)

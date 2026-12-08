@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 
 internal enum class CompanionThemeStyle(val id: String, val label: String) {
+    MATCH_DAYMARK("DAYMARK", "Match Daymark"),
     AUTO_PAPER("AUTO", "Auto paper"),
     WARM_LIGHT("LIGHT", "Warm light"),
     WARM_DARK("DARK", "Charcoal"),
@@ -20,8 +21,8 @@ internal object CompanionStyleStore {
     fun read(context: Context): CompanionThemeStyle {
         val id = context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_STYLE, CompanionThemeStyle.AUTO_PAPER.id)
-        return CompanionThemeStyle.entries.firstOrNull { it.id == id } ?: CompanionThemeStyle.AUTO_PAPER
+            .getString(KEY_STYLE, CompanionThemeStyle.MATCH_DAYMARK.id)
+        return CompanionThemeStyle.entries.firstOrNull { it.id == id } ?: CompanionThemeStyle.MATCH_DAYMARK
     }
 
     fun write(context: Context, style: CompanionThemeStyle) {
@@ -41,28 +42,43 @@ internal data class CompanionTypefaces(
 ) {
     companion object {
         fun forContext(context: Context): CompanionTypefaces {
-            val res = context.resources
-            val newsreader = runCatching {
-                Typeface.create(res.getFont(R.font.newsreader), 500, false)
-            }.getOrElse { Typeface.SERIF }
-            val jakartaBase = runCatching {
-                res.getFont(R.font.plus_jakarta_sans)
-            }.getOrNull()
-            return if (jakartaBase != null) {
-                CompanionTypefaces(
-                    display = newsreader,
-                    regular = Typeface.create(jakartaBase, 400, false),
-                    medium = Typeface.create(jakartaBase, 500, false),
-                    semiBold = Typeface.create(jakartaBase, 600, false)
-                )
+            val appearance = if (CompanionStyleStore.read(context) == CompanionThemeStyle.MATCH_DAYMARK) {
+                DaymarkAppearanceStore.read(context)
             } else {
-                CompanionTypefaces(
-                    display = newsreader,
-                    regular = Typeface.SANS_SERIF,
-                    medium = Typeface.SANS_SERIF,
-                    semiBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                null
+            }
+            val res = context.resources
+            fun family(id: String): Typeface? = runCatching {
+                when (id) {
+                    "FIGTREE" -> res.getFont(R.font.figtree)
+                    "INTER" -> res.getFont(R.font.inter)
+                    "PLUS_JAKARTA" -> res.getFont(R.font.plus_jakarta_sans)
+                    "NEWSREADER" -> res.getFont(R.font.newsreader)
+                    else -> null
+                }
+            }.getOrNull()
+            fun weight(base: Typeface?, weight: Int): Typeface =
+                if (base != null) Typeface.create(base, weight, false)
+                else Typeface.create(Typeface.SANS_SERIF, weight, false)
+
+            if (appearance != null) {
+                val heading = family(appearance.headingFont)
+                val body = family(appearance.bodyFont)
+                return CompanionTypefaces(
+                    display = weight(heading, if (appearance.headingFont == "NEWSREADER") 500 else 600),
+                    regular = weight(body, 400),
+                    medium = weight(body, 500),
+                    semiBold = weight(body, 600)
                 )
             }
+            val newsreader = family("NEWSREADER")?.let { Typeface.create(it, 500, false) } ?: Typeface.SERIF
+            val jakarta = family("PLUS_JAKARTA")
+            return CompanionTypefaces(
+                display = newsreader,
+                regular = weight(jakarta, 400),
+                medium = weight(jakarta, 500),
+                semiBold = weight(jakarta, 600)
+            )
         }
     }
 }
@@ -85,8 +101,13 @@ internal data class CompanionPalette(
     val toolSuccessInk: Int,
     val toolErrorBg: Int,
     val toolErrorBorder: Int,
-    val toolErrorInk: Int
+    val toolErrorInk: Int,
+    /** Corner scale relative to Daymark's Calm Studio (22dp cards); lower for sharper styles. */
+    val radiusScale: Float = 1f
 ) {
+    /** Scales a corner radius designed for the Calm look to the active style. */
+    fun radius(baseDp: Int): Int = Math.round(baseDp * radiusScale)
+
     fun roundedBox(
         fillColor: Int,
         borderColor: Int? = null,
@@ -165,15 +186,54 @@ internal data class CompanionPalette(
         )
 
         fun forContext(context: Context): CompanionPalette {
+            val nightModeFlags = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            val systemDark = nightModeFlags == Configuration.UI_MODE_NIGHT_YES
             return when (CompanionStyleStore.read(context)) {
+                CompanionThemeStyle.MATCH_DAYMARK -> DaymarkAppearanceStore.read(context)
+                    ?.let { fromDaymark(it, systemDark) }
+                    ?: if (systemDark) WarmDark else CalmLight
                 CompanionThemeStyle.WARM_LIGHT -> WarmLight
                 CompanionThemeStyle.WARM_DARK -> WarmDark
                 CompanionThemeStyle.CALM_STUDIO -> CalmLight
-                CompanionThemeStyle.AUTO_PAPER -> {
-                    val nightModeFlags = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-                    if (nightModeFlags == Configuration.UI_MODE_NIGHT_YES) WarmDark else WarmLight
-                }
+                CompanionThemeStyle.AUTO_PAPER -> if (systemDark) WarmDark else WarmLight
             }
+        }
+
+        /** Maps Daymark's Material roles onto the companion's palette so both apps read as one. */
+        internal fun fromDaymark(appearance: DaymarkAppearance, systemDark: Boolean): CompanionPalette {
+            val dark = appearance.isDark(systemDark)
+            val roles = if (dark) appearance.dark else appearance.light
+            val status = if (dark) WarmDark else CalmLight
+            return CompanionPalette(
+                isDark = dark,
+                canvas = roles.background,
+                surface = roles.surface,
+                surfaceVariant = roles.surfaceVariant,
+                ink = roles.onSurface,
+                mutedInk = roles.onSurfaceVariant,
+                outline = roles.outline,
+                primary = roles.primary,
+                onPrimary = roles.onPrimary,
+                userBubble = roles.primaryContainer,
+                userBubbleBorder = blend(roles.primary, roles.surface, if (dark) 0.38f else 0.26f),
+                assistantBubble = roles.surface,
+                toolSuccessBg = status.toolSuccessBg,
+                toolSuccessBorder = status.toolSuccessBorder,
+                toolSuccessInk = status.toolSuccessInk,
+                toolErrorBg = blend(roles.error, roles.surface, 0.12f),
+                toolErrorBorder = blend(roles.error, roles.surface, 0.32f),
+                toolErrorInk = roles.error,
+                radiusScale = appearance.cardRadiusDp / 22f
+            )
+        }
+
+        private fun blend(top: Int, bottom: Int, amount: Float): Int {
+            fun mix(a: Int, b: Int) = Math.round(a * amount + b * (1 - amount))
+            return Color.rgb(
+                mix(Color.red(top), Color.red(bottom)),
+                mix(Color.green(top), Color.green(bottom)),
+                mix(Color.blue(top), Color.blue(bottom))
+            )
         }
     }
 }

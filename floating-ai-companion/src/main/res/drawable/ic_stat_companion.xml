@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification silhouette of the Floating AI glyph. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.7" android:scaleY="1.7">
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="2.8"
+            android:pathData="M54,36 A18,18 0 1,1 53.99,36 Z" />
+        <group android:pivotX="54" android:pivotY="54" android:rotation="-28">
+            <path
+                android:strokeColor="#FFFFFFFF"
+                android:strokeWidth="2.4"
+                android:strokeLineCap="round"
+                android:pathData="M26,54 A28,9 0 0,0 82,54 M26,54 A28,9 0 0,1 36.5,47 M82,54 A28,9 0 0,0 71.5,47" />
+        </group>
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,42 Q55.4,52.6 66,54 Q55.4,55.4 54,66 Q52.6,55.4 42,54 Q52.6,52.6 54,42 Z M64.5,40 Q65,43 68,43.5 Q65,44 64.5,47 Q64,44 61,43.5 Q64,43 64.5,40 Z" />
+    </group>
+</vector>

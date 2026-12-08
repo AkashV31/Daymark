@@ -9,6 +9,9 @@ import android.util.Log
 import com.daymark.app.DaymarkApplication
 import com.daymark.app.ai.tools.UserOnlyTools
 import com.daymark.app.data.AiIntegrationConfigStore
+import com.daymark.app.data.AppearancePreferencesStore
+import com.daymark.app.data.UserPreferencesEntity
+import com.daymark.app.ui.theme.AppearanceSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -42,8 +45,28 @@ class DaymarkAiBridgeProvider : ContentProvider() {
             if (!AiIntegrationConfigStore.tokenMatches(appContext, suppliedToken)) {
                 return response(
                     ok = false,
-                    resultJson = errorJson("UNAUTHORIZED", "The bridge token is missing or invalid.")
+                    resultJson = errorJson(
+                        "UNAUTHORIZED",
+                        "The bridge token is missing or out of date. In Daymark open Settings → AI assistant & companion access, tap \"Copy token for companion app\", then paste it into the companion's settings."
+                    )
                 )
+            }
+
+            if (method == METHOD_APPEARANCE) {
+                val daymarkApp = appContext as? DaymarkApplication
+                    ?: return response(false, errorJson("UNAVAILABLE", "Daymark services are not available."))
+                val preferences = runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(CALL_TIMEOUT_MILLIS) { daymarkApp.database.preferenceDao().get() }
+                } ?: UserPreferencesEntity()
+                val appearance = AppearancePreferencesStore.get(appContext)
+                val snapshot = AppearanceSnapshot.toJson(
+                    context = appContext,
+                    themeKey = preferences.themeKey,
+                    accentKey = preferences.accentKey,
+                    designStyle = appearance.designStyle,
+                    fontChoice = appearance.fontChoice
+                )
+                return response(ok = true, resultJson = snapshot.toString())
             }
 
             val arguments = try {
@@ -137,6 +160,7 @@ class DaymarkAiBridgeProvider : ContentProvider() {
         const val RESULT_OK = "ok"
         const val RESULT_JSON = "result_json"
         const val METHOD_LIST_TOOLS = "tools/list"
+        const val METHOD_APPEARANCE = "daymark/appearance"
         private const val CALL_TIMEOUT_MILLIS = 20_000L
         private const val TAG = "DaymarkAiBridge"
     }

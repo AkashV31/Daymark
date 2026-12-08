@@ -1,24 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Splash-only variant of ic_daymark_mark. Android 12+ masks the splash icon to a circle about
-     2/3 of the viewport, which clipped the full-size mark; the white glyph is scaled to sit
-     well inside that circle on a full-bleed brand background. -->
+<!-- Splash icon: same geometry as the launcher foreground (which already fits the splash circle). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#7C68FF"
-        android:pathData="M0,0h108v108h-108z" />
-    <group
-        android:pivotX="56"
-        android:pivotY="54"
-        android:scaleX="0.62"
-        android:scaleY="0.62"
-        android:translateX="-2">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.88" android:scaleY="0.88" android:translateY="-2">
+        <!-- Sun -->
+        <path android:pathData="M39,52 A15,15 0 0,1 69,52 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="54"
+                    android:startY="37"
+                    android:endX="54"
+                    android:endY="52">
+                    <item android:offset="0" android:color="#FFE8845A" />
+                    <item android:offset="1" android:color="#FFF2B65A" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Rays -->
         <path
-            android:fillColor="#FFFFFFFF"
-            android:fillType="evenOdd"
-            android:pathData="M32,24 H58 C74,24 84,35 84,54 C84,73 74,84 58,84 H32 C29.8,84 28,82.2 28,80 V28 C28,25.8 29.8,24 32,24 Z M42,54 L52,64 L72,38 L77,42 L52,74 L37,59 Z M76,26 A5,5 0 1,1 75.99,26 Z" />
+            android:strokeColor="#FFE8845A"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:pathData="M54,33 V28 M41.3,39.3 L37.8,35.8 M66.7,39.3 L70.2,35.8 M35.2,45.8 L30.5,44.1 M72.8,45.8 L77.5,44.1" />
+        <!-- Horizon (split so it reads as passing behind the bookmark) -->
+        <path
+            android:strokeColor="#FF2E3250"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:pathData="M25,52 H43 M65,52 H83" />
+        <!-- Bookmark -->
+        <path
+            android:fillColor="#FFF7F2E8"
+            android:strokeColor="#FF2E3250"
+            android:strokeWidth="3.2"
+            android:strokeLineJoin="round"
+            android:pathData="M48,47 H60 A3,3 0 0,1 63,50 V83 L54,76.5 L45,83 V50 A3,3 0 0,1 48,47 Z" />
+        <!-- Check -->
+        <path
+            android:strokeColor="#FF2E3250"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M49.5,61 L53,64.5 L58.8,57.5" />
     </group>
 </vector>

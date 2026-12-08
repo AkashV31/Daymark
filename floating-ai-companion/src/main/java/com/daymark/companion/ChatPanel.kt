@@ -108,7 +108,7 @@ internal class ChatPanel(
     init {
         root.apply {
             orientation = LinearLayout.VERTICAL
-            background = palette.roundedBox(palette.canvas, palette.outline, dp(22).toFloat(), dp(1))
+            background = palette.roundedBox(palette.canvas, palette.outline, dp(palette.radius(22)).toFloat(), dp(1))
             clipToOutline = true
             elevation = dp(10).toFloat()
             setPadding(dp(14), dp(8), dp(14), dp(12))
@@ -169,7 +169,7 @@ internal class ChatPanel(
         val composer = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = palette.roundedBox(palette.surface, palette.outline, dp(16).toFloat(), dp(1))
+            background = palette.roundedBox(palette.surface, palette.outline, dp(palette.radius(16)).toFloat(), dp(1))
             setPadding(dp(10), dp(4), dp(6), dp(4))
         }
         promptField = EditText(context).apply {
@@ -200,7 +200,7 @@ internal class ChatPanel(
             textSize = 13f
             typeface = fonts.semiBold
             setTextColor(palette.onPrimary)
-            background = palette.roundedBox(palette.primary, null, dp(12).toFloat(), 0)
+            background = palette.roundedBox(palette.primary, null, dp(palette.radius(12)).toFloat(), 0)
             stateListAnimator = null
             minWidth = 0
             minimumWidth = 0
@@ -297,7 +297,7 @@ internal class ChatPanel(
     fun addConfirmation(confirmation: PendingConfirmation): ConfirmationCard {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = palette.roundedBox(palette.surface, palette.primary, dp(14).toFloat(), dp(1))
+            background = palette.roundedBox(palette.surface, palette.primary, dp(palette.radius(14)).toFloat(), dp(1))
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         card.addView(TextView(context).apply {
@@ -366,7 +366,7 @@ internal class ChatPanel(
     private fun addMessageBubble(title: String, body: CharSequence, fillColor: Int, borderColor: Int, gravity: Int) {
         val bubble = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = palette.roundedBox(fillColor, borderColor, dp(16).toFloat(), dp(1))
+            background = palette.roundedBox(fillColor, borderColor, dp(palette.radius(16)).toFloat(), dp(1))
             setPadding(dp(12), dp(9), dp(12), dp(9))
         }
         bubble.addView(TextView(context).apply {
@@ -403,7 +403,7 @@ internal class ChatPanel(
 
     private fun createToolDebugGroup(): ToolDebugGroup {
         lateinit var group: ToolDebugGroup
-        val cardBackground = palette.roundedBox(palette.toolSuccessBg, palette.toolSuccessBorder, dp(12).toFloat(), dp(1))
+        val cardBackground = palette.roundedBox(palette.toolSuccessBg, palette.toolSuccessBorder, dp(palette.radius(12)).toFloat(), dp(1))
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBackground
@@ -455,7 +455,7 @@ internal class ChatPanel(
             textSize = 12f
             typeface = fonts.medium
             setTextColor(ink)
-            background = palette.roundedBox(fill, palette.outline, dp(10).toFloat(), dp(1))
+            background = palette.roundedBox(fill, palette.outline, dp(palette.radius(10)).toFloat(), dp(1))
             stateListAnimator = null
             minWidth = 0
             minimumWidth = 0
@@ -473,8 +473,8 @@ internal class ChatPanel(
         textSize = 12.5f
         typeface = fonts.semiBold
         setTextColor(if (primary) palette.onPrimary else palette.ink)
-        background = if (primary) palette.roundedBox(palette.primary, null, dp(10).toFloat(), 0)
-        else palette.roundedBox(palette.surfaceVariant, palette.outline, dp(10).toFloat(), dp(1))
+        background = if (primary) palette.roundedBox(palette.primary, null, dp(palette.radius(10)).toFloat(), 0)
+        else palette.roundedBox(palette.surfaceVariant, palette.outline, dp(palette.radius(10)).toFloat(), dp(1))
         stateListAnimator = null
         minWidth = 0
         minimumWidth = 0
@@ -490,7 +490,7 @@ internal class ChatPanel(
         textSize = 12f
         typeface = fonts.medium
         setTextColor(palette.primary)
-        background = palette.roundedBox(palette.surface, palette.outline, dp(18).toFloat(), dp(1))
+        background = palette.roundedBox(palette.surface, palette.outline, dp(palette.radius(18)).toFloat(), dp(1))
         setPadding(dp(11), dp(7), dp(11), dp(7))
         setOnClickListener { onClick() }
     }

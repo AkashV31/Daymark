@@ -8,6 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
+import androidx.core.content.ContextCompat
+import com.daymark.app.data.AiIntegrationConfigStore
+import com.daymark.app.notifications.McpBridgeService
 import com.daymark.app.notifications.ReminderReceiver
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.daymark.app.ui.DaymarkApp
@@ -31,6 +34,18 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             DaymarkApp(viewModel = viewModel, notificationTarget = notificationTarget)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The MCP bridge never starts on boot, so after a reboot the "enabled" switch would show on
+        // while no server runs. Resume it whenever the user opens Daymark (a foreground start is
+        // allowed here, unlike from the background).
+        if (AiIntegrationConfigStore.snapshot(this).mcpEnabled) {
+            runCatching {
+                ContextCompat.startForegroundService(this, Intent(this, McpBridgeService::class.java))
+            }
         }
     }
 

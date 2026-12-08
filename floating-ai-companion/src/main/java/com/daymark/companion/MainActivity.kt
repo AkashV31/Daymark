@@ -35,6 +35,10 @@ class MainActivity : Activity() {
     private lateinit var apiKeyField: EditText
     private lateinit var daymarkTokenField: EditText
     private lateinit var apiKeyLabel: TextView
+    private lateinit var compactToolsRow: View
+    private lateinit var localHelpText: TextView
+    private lateinit var hostedPrivacyText: TextView
+    private var compactLocalTools = true
     private lateinit var statusCard: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var backgroundExecutor: ExecutorService
@@ -68,6 +72,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        refreshDaymarkAppearance()
         if (startOverlayPending && !permissionRequestInFlight && !overlaySettingsInFlight) {
             startOverlayWhenReady()
         }
@@ -184,7 +189,7 @@ class MainActivity : Activity() {
         content.addView(
             TextView(this).apply {
                 text = getString(R.string.companion_title)
-                textSize = 29f
+                textSize = 28f
                 typeface = fonts.display
                 setTextColor(palette.ink)
                 setPadding(0, dp(4), 0, dp(4))
@@ -211,7 +216,7 @@ class MainActivity : Activity() {
             setTextColor(palette.ink)
         }
         statusCard = paperCard().apply {
-            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(14).toFloat(), dp(1))
+            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(palette.radius(14)).toFloat(), dp(1))
             setPadding(dp(14), dp(12), dp(14), dp(12))
             visibility = View.GONE
             addView(statusText, matchWrap())
@@ -221,34 +226,45 @@ class MainActivity : Activity() {
         // Appearance card
         val appearanceCard = paperCard()
         appearanceCard.addView(eyebrowLabel(getString(R.string.appearance_section).uppercase()))
-        val styleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(12).toFloat(), dp(1))
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-        }
-        CompanionThemeStyle.entries.forEach { option ->
-            val selected = option == activeStyle
-            val tab = TextView(this).apply {
-                text = option.label
-                textSize = 12f
-                typeface = if (selected) fonts.semiBold else fonts.regular
-                setTextColor(if (selected) palette.primary else palette.mutedInk)
-                gravity = Gravity.CENTER
-                minHeight = dp(34)
-                setPadding(dp(6), dp(6), dp(6), dp(6))
-                if (selected) {
-                    background = palette.roundedBox(palette.surface, palette.outline, dp(8).toFloat(), dp(1))
-                }
-                setOnClickListener {
-                    CompanionStyleStore.write(this@MainActivity, option)
-                    palette = CompanionPalette.forContext(this@MainActivity)
-                    configureSystemBars()
-                    buildSettingsScreen()
-                }
+        val matching = activeStyle == CompanionThemeStyle.MATCH_DAYMARK
+        appearanceCard.addView(
+            switchRow(
+                title = getString(R.string.match_daymark_title),
+                description = getString(
+                    if (matching && DaymarkAppearanceStore.read(this) == null) R.string.match_daymark_waiting
+                    else R.string.match_daymark_description
+                ),
+                checked = matching
+            ) { checked ->
+                applyStyle(if (checked) CompanionThemeStyle.MATCH_DAYMARK else CompanionThemeStyle.AUTO_PAPER)
+            },
+            topSpace(10)
+        )
+        if (!matching) {
+            val styleRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(palette.radius(12)).toFloat(), dp(1))
+                setPadding(dp(4), dp(4), dp(4), dp(4))
             }
-            styleRow.addView(tab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            CompanionThemeStyle.entries.filter { it != CompanionThemeStyle.MATCH_DAYMARK }.forEach { option ->
+                val selected = option == activeStyle
+                val tab = TextView(this).apply {
+                    text = option.label
+                    textSize = 12f
+                    typeface = if (selected) fonts.semiBold else fonts.regular
+                    setTextColor(if (selected) palette.primary else palette.mutedInk)
+                    gravity = Gravity.CENTER
+                    minHeight = dp(34)
+                    setPadding(dp(6), dp(6), dp(6), dp(6))
+                    if (selected) {
+                        background = palette.roundedBox(palette.surface, palette.outline, dp(palette.radius(8)).toFloat(), dp(1))
+                    }
+                    setOnClickListener { applyStyle(option) }
+                }
+                styleRow.addView(tab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            appearanceCard.addView(styleRow, topSpace(10))
         }
-        appearanceCard.addView(styleRow, topSpace(10))
         content.addView(appearanceCard, topSpace(14))
 
         // Overlay behaviour card
@@ -270,23 +286,11 @@ class MainActivity : Activity() {
             ),
             topSpace(8)
         )
-        val startMinimizedRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val startMinimizedText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        startMinimizedText.addView(fieldLabel(getString(R.string.start_minimized)).apply {
-            textSize = 14f
-            setTextColor(palette.ink)
-        })
-        startMinimizedText.addView(sectionDescription(getString(R.string.start_minimized_description)).apply { textSize = 12f })
-        startMinimizedRow.addView(startMinimizedText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        startMinimizedRow.addView(Switch(this).apply {
-            isChecked = OverlayPreferences.read(this@MainActivity).startMinimized
-            setOnCheckedChangeListener { _, checked ->
-                OverlayPreferences.update(this@MainActivity) { it.copy(startMinimized = checked) }
-            }
-        })
+        val startMinimizedRow = switchRow(
+            title = getString(R.string.start_minimized),
+            description = getString(R.string.start_minimized_description),
+            checked = OverlayPreferences.read(this).startMinimized
+        ) { checked -> OverlayPreferences.update(this@MainActivity) { it.copy(startMinimized = checked) } }
         overlayCard.addView(startMinimizedRow, topSpace(12))
         content.addView(overlayCard, topSpace(14))
 
@@ -296,7 +300,7 @@ class MainActivity : Activity() {
 
         val modeTray = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(12).toFloat(), dp(1))
+            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(palette.radius(12)).toFloat(), dp(1))
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         localModeButton = segmentedTab(getString(R.string.model_local)) { switchMode(ModelMode.LOCAL) }
@@ -318,12 +322,22 @@ class MainActivity : Activity() {
         modelCard.addView(apiKeyLabel, topSpace(10))
         modelCard.addView(apiKeyField, topSpace(4))
 
-        modelCard.addView(
-            sectionDescription(getString(R.string.hosted_api_privacy)).apply {
-                textSize = 12f
-            },
-            topSpace(12)
-        )
+        compactToolsRow = switchRow(
+            title = getString(R.string.compact_tools_title),
+            description = getString(R.string.compact_tools_description),
+            checked = saved.compactLocalTools
+        ) { checked -> compactLocalTools = checked }
+        compactLocalTools = saved.compactLocalTools
+        modelCard.addView(compactToolsRow, topSpace(14))
+        localHelpText = sectionDescription(getString(R.string.local_model_help)).apply {
+            textSize = 12f
+            setTextIsSelectable(true)
+        }
+        modelCard.addView(localHelpText, topSpace(10))
+        hostedPrivacyText = sectionDescription(getString(R.string.hosted_api_privacy)).apply {
+            textSize = 12f
+        }
+        modelCard.addView(hostedPrivacyText, topSpace(12))
         content.addView(modelCard, topSpace(14))
 
         // Daymark bridge card
@@ -436,7 +450,8 @@ class MainActivity : Activity() {
             baseUrl = baseUrlField.text.toString().trim(),
             modelName = modelField.text.toString().trim(),
             apiKey = apiKeyField.text.toString().trim(),
-            daymarkToken = daymarkTokenField.text.toString().trim()
+            daymarkToken = daymarkTokenField.text.toString().trim(),
+            compactLocalTools = compactLocalTools
         )
         validateConfigFields(config)?.let { validationError ->
             showStatus(validationError)
@@ -572,7 +587,7 @@ class MainActivity : Activity() {
         val localActive = mode == ModelMode.LOCAL
         localModeButton.apply {
             background = if (localActive) {
-                palette.roundedBox(palette.surface, palette.outline, dp(9).toFloat(), dp(1))
+                palette.roundedBox(palette.surface, palette.outline, dp(palette.radius(9)).toFloat(), dp(1))
             } else {
                 null
             }
@@ -581,20 +596,82 @@ class MainActivity : Activity() {
         }
         apiModeButton.apply {
             background = if (!localActive) {
-                palette.roundedBox(palette.surface, palette.outline, dp(9).toFloat(), dp(1))
+                palette.roundedBox(palette.surface, palette.outline, dp(palette.radius(9)).toFloat(), dp(1))
             } else {
                 null
             }
             setTextColor(if (!localActive) palette.primary else palette.mutedInk)
             typeface = if (!localActive) fonts.semiBold else fonts.regular
         }
+        compactToolsRow.visibility = if (mode == ModelMode.LOCAL) View.VISIBLE else View.GONE
+        localHelpText.visibility = if (mode == ModelMode.LOCAL) View.VISIBLE else View.GONE
+        hostedPrivacyText.visibility = if (mode == ModelMode.API) View.VISIBLE else View.GONE
         apiKeyLabel.visibility = if (mode == ModelMode.API) View.VISIBLE else View.GONE
         apiKeyField.visibility = if (mode == ModelMode.API) View.VISIBLE else View.GONE
     }
 
+    private fun applyStyle(style: CompanionThemeStyle) {
+        CompanionStyleStore.write(this, style)
+        palette = CompanionPalette.forContext(this)
+        fonts = CompanionTypefaces.forContext(this)
+        configureSystemBars()
+        buildSettingsScreen()
+        if (style == CompanionThemeStyle.MATCH_DAYMARK) refreshDaymarkAppearance()
+    }
+
+    /** Pulls Daymark's current theme in the background and redraws if it changed. */
+    private fun refreshDaymarkAppearance() {
+        if (CompanionStyleStore.read(this) != CompanionThemeStyle.MATCH_DAYMARK) return
+        val token = runCatching { CompanionPreferences.read(this).daymarkToken }.getOrDefault("")
+        if (token.isBlank()) return
+        val appContext = applicationContext
+        backgroundExecutor.execute {
+            val changed = runCatching { DaymarkAppearanceStore.refresh(appContext, token) }.getOrDefault(false)
+            if (changed) runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                palette = CompanionPalette.forContext(this)
+                fonts = CompanionTypefaces.forContext(this)
+                configureSystemBars()
+                buildSettingsScreen()
+            }
+        }
+    }
+
+    /** Title + description on the left, a switch on the right; the whole row toggles it. */
+    private fun switchRow(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+        }
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(fieldLabel(title).apply {
+            textSize = 14.5f
+            typeface = fonts.medium
+            setTextColor(palette.ink)
+        })
+        texts.addView(sectionDescription(description).apply { textSize = 12f }, topSpace(2))
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
+        val switch = Switch(this).apply {
+            isChecked = checked
+            thumbTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(palette.onPrimary, palette.mutedInk)
+            )
+            trackTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(palette.primary, palette.surfaceVariant)
+            )
+            setOnCheckedChangeListener { _, value -> onChange(value) }
+        }
+        row.addView(switch)
+        row.setOnClickListener { switch.toggle() }
+        return row
+    }
+
     private fun paperCard(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = palette.roundedBox(palette.surface, palette.outline, dp(18).toFloat(), dp(1))
+        background = palette.roundedBox(palette.surface, palette.outline, dp(palette.radius(18)).toFloat(), dp(1))
         setPadding(dp(16), dp(15), dp(16), dp(16))
     }
 
@@ -622,7 +699,7 @@ class MainActivity : Activity() {
     private fun <T> optionRow(options: List<Pair<T, String>>, current: () -> T, onSelect: (T) -> Unit): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(12).toFloat(), dp(1))
+            background = palette.roundedBox(palette.surfaceVariant, palette.outline, dp(palette.radius(12)).toFloat(), dp(1))
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         val tabs = options.map { (value, label) ->
@@ -634,7 +711,7 @@ class MainActivity : Activity() {
             val selectedValue = current()
             tabs.forEach { (value, tab) ->
                 val selected = value == selectedValue
-                tab.background = if (selected) palette.roundedBox(palette.surface, palette.outline, dp(9).toFloat(), dp(1)) else null
+                tab.background = if (selected) palette.roundedBox(palette.surface, palette.outline, dp(palette.radius(9)).toFloat(), dp(1)) else null
                 tab.setTextColor(if (selected) palette.primary else palette.mutedInk)
                 tab.typeface = if (selected) fonts.semiBold else fonts.regular
             }
@@ -668,7 +745,7 @@ class MainActivity : Activity() {
             textSize = 14f
             typeface = fonts.regular
             minHeight = dp(46)
-            background = palette.roundedBox(palette.canvas, palette.outline, dp(12).toFloat(), dp(1))
+            background = palette.roundedBox(palette.canvas, palette.outline, dp(palette.radius(12)).toFloat(), dp(1))
             setPadding(dp(14), dp(10), dp(14), dp(10))
             if (password) {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -692,7 +769,7 @@ class MainActivity : Activity() {
             textSize = 15f
             typeface = fonts.semiBold
             setTextColor(palette.onPrimary)
-            background = palette.roundedBox(palette.primary, null, dp(14).toFloat(), 0)
+            background = palette.roundedBox(palette.primary, null, dp(palette.radius(14)).toFloat(), 0)
             stateListAnimator = null
             minHeight = dp(50)
             setOnClickListener { action() }
@@ -706,7 +783,7 @@ class MainActivity : Activity() {
             textSize = 13.5f
             typeface = fonts.medium
             setTextColor(palette.ink)
-            background = palette.roundedBox(palette.surface, palette.outline, dp(12).toFloat(), dp(1))
+            background = palette.roundedBox(palette.surface, palette.outline, dp(palette.radius(12)).toFloat(), dp(1))
             stateListAnimator = null
             minHeight = dp(44)
             setPadding(dp(10), dp(8), dp(10), dp(8))

@@ -10,6 +10,7 @@ import com.daymark.app.data.TaskEntity
 import com.daymark.app.domain.RecurrenceEngine
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -207,9 +208,12 @@ private suspend fun addTask(ctx: ToolContext, args: ToolArgs): ToolResult {
     val reminders = parseReminderOffsets(args).orEmpty()
     if (reminders.isNotEmpty() && dueDate == null) invalidArgument("reminderMinutesBefore", "a reminder needs a dueDate.")
     val recurrence = parseRecurrence(args, dueDate) ?: Recurrence.NONE
-    val projectId = ctx.resolveLink(args, "project").applyTo(null)
-    val goalId = ctx.resolveLink(args, "goal").applyTo(null)
-    val courseId = ctx.resolveLink(args, "course").applyTo(null)
+    // A new task is still worth saving when a named project/goal/course doesn't exist (small
+    // models often fill these with placeholders); the link is skipped and reported instead.
+    val warnings = mutableListOf<String>()
+    val projectId = ctx.resolveLinkOrSkip(args, "project", warnings)
+    val goalId = ctx.resolveLinkOrSkip(args, "goal", warnings)
+    val courseId = ctx.resolveLinkOrSkip(args, "course", warnings)
 
     return ctx.createMutex.withLock {
         val now = System.currentTimeMillis()
@@ -257,11 +261,12 @@ private suspend fun addTask(ctx: ToolContext, args: ToolArgs): ToolResult {
         if (reminders.isNotEmpty()) ctx.reschedule()
         val saved = ctx.io { ctx.repository.getTask(task.id) } ?: task
         ToolResult.success(
-            mapOf(
-                "task" to ctx.taskJson(saved),
-                "subtaskCount" to JsonPrimitive(subtasks.size),
-                "reminderCount" to JsonPrimitive(reminders.size)
-            )
+            buildMap<String, JsonElement> {
+                put("task", ctx.taskJson(saved))
+                put("subtaskCount", JsonPrimitive(subtasks.size))
+                put("reminderCount", JsonPrimitive(reminders.size))
+                if (warnings.isNotEmpty()) put("warnings", JsonArray(warnings.map(::JsonPrimitive)))
+            }
         )
     }
 }

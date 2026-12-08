@@ -498,7 +498,7 @@ private fun lerpScheme(a: ColorScheme, b: ColorScheme, t: Float): ColorScheme {
     )
 }
 
-private fun buildColorScheme(
+internal fun buildColorScheme(
     context: android.content.Context,
     dark: Boolean,
     activeAccentKey: String,

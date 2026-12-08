@@ -50,6 +50,9 @@ class DaymarkBridgeClient(context: Context, private val token: String) : Compani
     override fun callTool(name: String, arguments: JSONObject): String =
         callProvider(name, arguments).toString()
 
+    /** Daymark's resolved theme (see DaymarkAppearance); same token and access switch as tools. */
+    fun appearanceJson(): String = callProvider(METHOD_APPEARANCE, JSONObject()).toString()
+
     private fun callProvider(method: String, arguments: JSONObject): JSONObject {
         val authority = findAuthority(appContext)
         val extras = Bundle().apply {
@@ -79,6 +82,7 @@ class DaymarkBridgeClient(context: Context, private val token: String) : Compani
         private const val EXTRA_AUTH_TOKEN = "auth_token"
         private const val RESULT_JSON = "result_json"
         private const val METHOD_LIST_TOOLS = "tools/list"
+        private const val METHOD_APPEARANCE = "daymark/appearance"
         const val CONFIRM_ACTION = "confirm_action"
         const val CANCEL_ACTION = "cancel_action"
         const val UNDO_LAST_ACTION = "undo_last_action"

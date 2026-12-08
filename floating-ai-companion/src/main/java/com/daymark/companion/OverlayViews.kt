@@ -9,7 +9,9 @@ import android.graphics.RectF
 import android.view.Gravity
 import android.view.View
 import android.view.animation.LinearInterpolator
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.TextView
 
 /**
@@ -33,13 +35,12 @@ internal class BubbleView(
         val size = BUBBLE_DP.dp()
         clipChildren = false
         addView(ring, LayoutParams(size, size, Gravity.CENTER))
-        addView(TextView(context).apply {
-            text = "✦"
-            textSize = 22f
-            typeface = fonts.semiBold
-            gravity = Gravity.CENTER
-            setTextColor(palette.onPrimary)
-            background = palette.roundedBox(palette.primary, palette.canvas, (DISC_DP / 2f).dp().toFloat(), dp(2f).toInt())
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_companion_orb)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            background = palette.roundedBox(palette.canvas, palette.canvas, (DISC_DP / 2f).dp().toFloat(), dp(2f).toInt())
+            setPadding(dp(2f).toInt(), dp(2f).toInt(), dp(2f).toInt(), dp(2f).toInt())
             // Keep the shadow inside the 60dp window; a larger one is clipped into a visible box.
             elevation = dp(3f)
         }, LayoutParams(DISC_DP.dp(), DISC_DP.dp(), Gravity.CENTER))

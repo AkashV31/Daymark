@@ -1,13 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- In-app brand mark: the launcher icon on its cream tile. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="48dp"
     android:height="48dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#7C68FF"
-        android:pathData="M18,12h72c6.6,0 12,5.4 12,12v60c0,6.6 -5.4,12 -12,12h-72c-6.6,0 -12,-5.4 -12,-12v-60c0,-6.6 5.4,-12 12,-12z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M32,24 H58 C74,24 84,35 84,54 C84,73 74,84 58,84 H32 C29.8,84 28,82.2 28,80 V28 C28,25.8 29.8,24 32,24 Z M42,54 L52,64 L72,38 L77,42 L52,74 L37,59 Z M76,26 A5,5 0 1,1 75.99,26 Z" />
+        android:fillColor="#FFF7F2E8"
+        android:pathData="M26,0 H82 A26,26 0 0,1 108,26 V82 A26,26 0 0,1 82,108 H26 A26,26 0 0,1 0,82 V26 A26,26 0 0,1 26,0 Z" />
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="1.3"
+        android:scaleY="1.3"
+        android:translateY="-2.5">
+        <!-- Sun -->
+        <path android:pathData="M39,52 A15,15 0 0,1 69,52 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="54"
+                    android:startY="37"
+                    android:endX="54"
+                    android:endY="52">
+                    <item android:offset="0" android:color="#FFE8845A" />
+                    <item android:offset="1" android:color="#FFF2B65A" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Rays -->
+        <path
+            android:strokeColor="#FFE8845A"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:pathData="M54,33 V28 M41.3,39.3 L37.8,35.8 M66.7,39.3 L70.2,35.8 M35.2,45.8 L30.5,44.1 M72.8,45.8 L77.5,44.1" />
+        <!-- Horizon (split so it reads as passing behind the bookmark) -->
+        <path
+            android:strokeColor="#FF2E3250"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:pathData="M25,52 H43 M65,52 H83" />
+        <!-- Bookmark -->
+        <path
+            android:fillColor="#FFF7F2E8"
+            android:strokeColor="#FF2E3250"
+            android:strokeWidth="3.2"
+            android:strokeLineJoin="round"
+            android:pathData="M48,47 H60 A3,3 0 0,1 63,50 V83 L54,76.5 L45,83 V50 A3,3 0 0,1 48,47 Z" />
+        <!-- Check -->
+        <path
+            android:strokeColor="#FF2E3250"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M49.5,61 L53,64.5 L58.8,57.5" />
+    </group>
 </vector>

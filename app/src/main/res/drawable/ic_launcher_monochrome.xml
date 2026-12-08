@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Single-colour outline of the Daymark glyph for Android 13+ themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.88" android:scaleY="0.88" android:translateY="-2">
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M40.5,52 A13.5,13.5 0 0,1 67.5,52 M54,33 V28 M41.3,39.3 L37.8,35.8 M66.7,39.3 L70.2,35.8 M35.2,45.8 L30.5,44.1 M72.8,45.8 L77.5,44.1 M25,52 H43 M65,52 H83 M48,47 H60 A3,3 0 0,1 63,50 V83 L54,76.5 L45,83 V50 A3,3 0 0,1 48,47 Z M49.5,61 L53,64.5 L58.8,57.5" />
+    </group>
+</vector>

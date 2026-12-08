@@ -88,9 +88,11 @@ class CompanionLlmClient(
         val currentTurn = mutableListOf(
             JSONObject()
                 .put("role", "user")
-                .put("content", prompt.trim())
+                .put("content", withCurrentTime(prompt.trim()))
         )
         var toolRounds = 0
+        // Calls (name + arguments) that already failed in this request; repeating one can't help.
+        val failedCalls = mutableSetOf<String>()
 
         while (true) {
             ensureNotCancelled(requestId)
@@ -138,7 +140,17 @@ class CompanionLlmClient(
 
             calls.forEach { call ->
                 ensureNotCancelled(requestId)
-                val result = executeToolCall(call, tools, bridge)
+                val signature = call.name + " " + call.arguments.trim()
+                val result = if (signature in failedCalls) {
+                    errorResult(
+                        "REPEATED_FAILURE",
+                        "This exact call already failed. Do not retry it; tell the user what went wrong or change the arguments."
+                    )
+                } else {
+                    executeToolCall(call, tools, bridge).also { outcome ->
+                        if (!ToolDebugSummary.isSuccessResult(outcome) && PendingConfirmation.from(outcome) == null) failedCalls += signature
+                    }
+                }
                 ensureNotCancelled(requestId)
                 onToolExecution(CompanionToolExecution(call.name, call.arguments, result))
                 currentTurn += JSONObject()
@@ -167,10 +179,29 @@ class CompanionLlmClient(
     private fun bridgeAndModelTools(): Pair<CompanionToolBridge, List<CompanionTool>> = synchronized(bridgeLock) {
         val bridge = cachedBridge ?: bridgeProvider().also { cachedBridge = it }
         val tools = cachedTools ?: bridge.listTools().filterNot { it.userOnly || it.name in DaymarkBridgeClient.USER_ONLY_TOOLS }
+            .let { all -> if (usesCompactTools()) all.filter { it.name in COMPACT_LOCAL_TOOLS } else all }
             .also { if (it.isEmpty()) throw IOException("Daymark did not provide any tools.") }
             .also { cachedTools = it }
         bridge to tools
     }
+
+    /** Turns "connection refused" into something a person can act on. */
+    private fun friendlyConnectionError(error: IOException): IOException {
+        if (error !is java.net.ConnectException) return error
+        val endpoint = runCatching { URL(config.baseUrl).let { "${it.host}:${it.port}" } }.getOrDefault(config.baseUrl)
+        return IOException(
+            if (config.mode == ModelMode.LOCAL) {
+                "Can't reach the local model at $endpoint. Start llama-server in Termux again " +
+                    "(Android may have closed it to free memory), then retry."
+            } else {
+                "Can't reach the model server at $endpoint. Check your connection and the endpoint URL."
+            },
+            error
+        )
+    }
+
+    /** Small on-device models choose tools better, and answer sooner, from a short list. */
+    internal fun usesCompactTools(): Boolean = config.mode == ModelMode.LOCAL && config.compactLocalTools
 
     private fun executeToolCall(
         call: ParsedToolCall,
@@ -221,7 +252,7 @@ class CompanionLlmClient(
             throw cancelled
         } catch (io: IOException) {
             if (isCancelled(requestId)) throw CompanionCancelledException()
-            throw io
+            throw friendlyConnectionError(io)
         } catch (_: JSONException) {
             throw IOException("The server returned an invalid /models response.")
         } finally {
@@ -235,7 +266,9 @@ class CompanionLlmClient(
         messages: JSONArray,
         tools: List<CompanionTool>
     ): JSONObject {
-        val connection = openConnection(requestId, "/chat/completions", "POST", CHAT_TIMEOUT_MILLIS)
+        // On-device models read the first (uncached) prompt slowly, so give them longer.
+        val timeout = if (config.mode == ModelMode.LOCAL) LOCAL_CHAT_TIMEOUT_MILLIS else CHAT_TIMEOUT_MILLIS
+        val connection = openConnection(requestId, "/chat/completions", "POST", timeout)
         try {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
@@ -263,7 +296,7 @@ class CompanionLlmClient(
             throw cancelled
         } catch (io: IOException) {
             if (isCancelled(requestId)) throw CompanionCancelledException()
-            throw io
+            throw friendlyConnectionError(io)
         } catch (_: JSONException) {
             throw IOException("The model server returned invalid JSON.")
         } finally {
@@ -398,6 +431,12 @@ class CompanionLlmClient(
         if (isCancelled(requestId)) throw CompanionCancelledException()
     }
 
+    /** Appends the minute-precise local time so "in 2 hours" or "tonight" resolve correctly. */
+    private fun withCurrentTime(prompt: String): String {
+        val now = OffsetDateTime.now(ZoneId.systemDefault()).truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+        return "[Context: local time ${now.toLocalDate()} ${now.toLocalTime()}]\n$prompt"
+    }
+
     private fun systemPrompt(): String {
         val zone = ZoneId.systemDefault()
         val now = OffsetDateTime.now(zone)
@@ -406,9 +445,13 @@ class CompanionLlmClient(
             val date = today.plusDays(offset.toLong())
             "${date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} $date"
         }
+        // Only day-level facts here: the system prompt (and the tool list after it) must stay
+        // byte-identical between calls so local servers can reuse their prompt cache. The exact
+        // time travels with each user message instead (see withCurrentTime).
         return """
             You are Daymark Companion, a concise assistant with full access to the user's Daymark planner.
-            Local date-time with offset: $now
+            Today: $today (UTC offset ${now.offset})
+            Each user message starts with "[Context: local time ...]". Use it only to resolve words like "now", "tonight" or "in 2 hours"; never reply to it or mention it.
             Timezone ID: ${zone.id}
             Day of week: ${today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}
             Local date table for the next $DATE_TABLE_DAYS days: $dateTable
@@ -438,7 +481,11 @@ class CompanionLlmClient(
     }
 
     private fun stripThinkingBlocks(text: String): String {
-        val trimmed = text.trim()
+        var trimmed = text.trim()
+        // Qwen3 with thinking disabled can still emit a lone closing tag before the answer.
+        if (!trimmed.contains("<think>") && trimmed.contains("</think>")) {
+            trimmed = trimmed.substringAfterLast("</think>").trim()
+        }
         if (!trimmed.contains("<think>")) return trimmed
         val stripped = THINK_BLOCK_PATTERN.replace(trimmed, "").trim()
         return stripped.ifBlank { trimmed }
@@ -551,6 +598,7 @@ class CompanionLlmClient(
         private const val CONNECT_TIMEOUT_MILLIS = 10_000
         private const val MODEL_TIMEOUT_MILLIS = 15_000
         private const val CHAT_TIMEOUT_MILLIS = 120_000
+        private const val LOCAL_CHAT_TIMEOUT_MILLIS = 300_000
         private const val MAX_RESPONSE_BYTES = 2_000_000
         private const val MAX_TOOL_ROUNDS = 6
         private const val MAX_CONVERSATION_TURNS = 8
@@ -558,13 +606,21 @@ class CompanionLlmClient(
         private const val TEMPERATURE = 0.3
         private const val DATE_TABLE_DAYS = 14
         private const val MAX_MODEL_PREVIEW = 8
+        /** The everyday tools: overview/search, tasks, events, deadlines, notes, reminders, undo. */
+        internal val COMPACT_LOCAL_TOOLS = setOf(
+            "get_overview", "search_all", "get_agenda",
+            "list_tasks", "add_task", "update_task", "complete_task", "delete_task",
+            "add_event", "delete_event", "add_deadline",
+            "create_note", "update_note", "delete_note",
+            "add_reminder", "undo_last_action"
+        )
         /** Kept in step with Daymark's DaymarkAssistantRules. */
         private val ASSISTANT_RULES = """
             Dates: pick dates from the table above and pass them as YYYY-MM-DD; times as 24-hour HH:mm in the user's timezone.
             Finding things: call get_overview for today, get_agenda for a date range, and search_all or the list_* tools to find an item before editing it. Only ask which item when a tool returns AMBIGUOUS.
             Filing things: put each request where it belongs - a timed commitment with others is an event, something due by a date is a deadline, an action is a task (file it under a project, goal, or course when the user names one), information is a note. Use recurrence and reminderMinutesBefore when the user says so.
             Confirmations: delete_* tools and bulk edits of repeating tasks return CONFIRMATION_REQUIRED. When that happens, tell the user in one short sentence what will happen and that they can confirm with the button shown. Do not call the tool again and do not claim it happened.
-            Truthfulness: never say something was created, changed, or deleted unless that tool's result has ok=true.
+            Truthfulness: never say something was created, changed, or deleted unless that tool's result has ok=true. If a result includes warnings, mention them in a few words.
             Style: reply briefly in plain sentences or short bullet items; never show raw JSON or IDs unless asked.
         """.trimIndent()
         private val TOOL_CALL_PATTERN = Regex("<tool_call>\\s*(.*?)\\s*</tool_call>", RegexOption.DOT_MATCHES_ALL)

@@ -22,7 +22,9 @@ data class CompanionConfig(
     val baseUrl: String = DEFAULT_LOCAL_URL,
     val modelName: String = DEFAULT_LOCAL_MODEL,
     val apiKey: String = "",
-    val daymarkToken: String = ""
+    val daymarkToken: String = "",
+    /** Send only the core tools to local models: much shorter prompts, better tool choice on small models. */
+    val compactLocalTools: Boolean = true
 ) {
     companion object {
         const val DEFAULT_LOCAL_URL = "http://127.0.0.1:8080/v1"
@@ -38,6 +40,7 @@ object CompanionPreferences {
     private const val KEY_MODEL = "model_name"
     private const val KEY_API_KEY = "api_key_encrypted"
     private const val KEY_DAYMARK_TOKEN = "daymark_token_encrypted"
+    private const val KEY_COMPACT_LOCAL_TOOLS = "compact_local_tools"
 
     fun read(context: Context): CompanionConfig {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -54,7 +57,8 @@ object CompanionPreferences {
             baseUrl = preferences.getString(KEY_URL, defaults.first).orEmpty(),
             modelName = preferences.getString(KEY_MODEL, defaults.second).orEmpty(),
             apiKey = SecretBox.decrypt(preferences.getString(KEY_API_KEY, null)),
-            daymarkToken = SecretBox.decrypt(preferences.getString(KEY_DAYMARK_TOKEN, null))
+            daymarkToken = SecretBox.decrypt(preferences.getString(KEY_DAYMARK_TOKEN, null)),
+            compactLocalTools = preferences.getBoolean(KEY_COMPACT_LOCAL_TOOLS, true)
         )
     }
 
@@ -65,6 +69,7 @@ object CompanionPreferences {
             .putString(KEY_MODEL, config.modelName.trim())
             .putString(KEY_API_KEY, SecretBox.encrypt(config.apiKey))
             .putString(KEY_DAYMARK_TOKEN, SecretBox.encrypt(config.daymarkToken))
+            .putBoolean(KEY_COMPACT_LOCAL_TOOLS, config.compactLocalTools)
             .apply()
     }
 

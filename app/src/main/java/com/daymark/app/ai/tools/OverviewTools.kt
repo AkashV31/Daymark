@@ -12,7 +12,7 @@ private const val DEADLINE_HORIZON_DAYS = 7
 internal fun overviewTools(ctx: ToolContext): List<DaymarkToolDefinition> = listOf(
     DaymarkToolDefinition(
         name = "get_overview",
-        description = "Snapshot of today: tasks due today, overdue tasks, today's events, deadlines in the next 7 days, and active goals. Use first for 'what's on today' or to find items.",
+        description = "Snapshot of today and the week ahead: tasks due today, overdue tasks, tasks due in the next 7 days, today's events, deadlines in the next 7 days, and active goals. Use first for 'what's on today', 'what's due this week' or to find items.",
         parameters = emptyList()
     ) { getOverview(ctx) },
     DaymarkToolDefinition(
@@ -29,6 +29,8 @@ private suspend fun getOverview(ctx: ToolContext): ToolResult {
         val database = ctx.database
         val open = database.taskDao().getAll().filter { it.isOpen() }
         val dueToday = open.filter { it.dueEpochDay == todayDay }.sortedBy { it.dueMinuteOfDay ?: Int.MAX_VALUE }
+        val dueThisWeek = open.filter { (it.dueEpochDay ?: -1) in todayDay + 1..todayDay + DEADLINE_HORIZON_DAYS }
+            .sortedWith(compareBy({ it.dueEpochDay }, { it.dueMinuteOfDay ?: Int.MAX_VALUE }))
         val overdue = open.filter { (it.dueEpochDay ?: Long.MAX_VALUE) < todayDay }.sortedBy { it.dueEpochDay }
         val events = database.eventDao().getActive().filter {
             it.startEpochDay <= todayDay && (it.endEpochDay ?: it.startEpochDay) >= todayDay
@@ -51,6 +53,7 @@ private suspend fun getOverview(ctx: ToolContext): ToolResult {
                 "dueToday" to ctx.jsonList(dueToday.take(OVERVIEW_ITEMS)) { ctx.taskJson(it) },
                 "overdue" to ctx.jsonList(overdue.take(OVERVIEW_ITEMS)) { ctx.taskJson(it) },
                 "overdueTotal" to JsonPrimitive(overdue.size),
+                "dueNext7Days" to ctx.jsonList(dueThisWeek.take(OVERVIEW_ITEMS)) { ctx.taskJson(it) },
                 "eventsToday" to ctx.jsonList(events.take(OVERVIEW_ITEMS)) { ctx.eventJson(it) },
                 "deadlinesNext7Days" to ctx.jsonList(deadlines.take(OVERVIEW_ITEMS)) { deadline ->
                     buildJsonObject {

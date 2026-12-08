@@ -58,6 +58,35 @@ class ToolRegistryTest {
         return element[path.last()]!!.jsonPrimitive.content
     }
 
+    @Test fun overviewListsTasksDueThisWeek() {
+        val inThreeDays = LocalDate.now().plusDays(3)
+        val later = LocalDate.now().plusDays(20)
+        assertTrue(call("add_task", """{"title":"Lab report","dueDate":"$inThreeDays"}""").ok)
+        assertTrue(call("add_task", """{"title":"Far away","dueDate":"$later"}""").ok)
+        val week = call("get_overview").json["dueNext7Days"].toString()
+        assertTrue(week, week.contains("Lab report"))
+        assertFalse(week, week.contains("Far away"))
+    }
+
+    @Test fun addTaskSkipsUnknownLinksWithWarningInsteadOfFailing() = runBlocking {
+        // Small models often invent project/course names; the task itself should still be saved.
+        val result = call(
+            "add_task",
+            """{"title":"Submit lab report","dueDate":"2027-01-01","project":"Course Project","course":"Course Name"}"""
+        )
+        assertTrue(result.compactJson(), result.ok)
+        val task = database.taskDao().get(result.string("task", "id"))!!
+        assertNull(task.projectId)
+        assertNull(task.courseId)
+        val warnings = result.json["warnings"].toString()
+        assertTrue(warnings, warnings.contains("Course Project") && warnings.contains("Course Name"))
+
+        // Editing an existing task stays strict.
+        val update = call("update_task", """{"taskId":"${task.id}","project":"Nope"}""")
+        assertFalse(update.ok)
+        assertEquals("NOT_FOUND", update.errorCode)
+    }
+
     @Test fun addTaskFilesUnderProjectWithRecurrenceSubtasksAndReminders() = runBlocking {
         repository.saveProject(ProjectEntity(title = "Physics"))
         val friday = LocalDate.of(2027, 1, 1)
@@ -82,9 +111,12 @@ class ToolRegistryTest {
     }
 
     @Test fun unknownProjectIsReportedNotInvented() {
+        // The task is kept, but no "History" project is made up and the miss is reported.
         val result = call("add_task", """{"title":"Essay","project":"History"}""")
-        assertEquals("NOT_FOUND", result.errorCode)
-        assertTrue(runBlocking { database.taskDao().getAll().isEmpty() })
+        assertTrue(result.compactJson(), result.ok)
+        assertTrue(result.json["warnings"].toString().contains("History"))
+        assertTrue(runBlocking { database.projectDao().getAll().isEmpty() })
+        assertNull(runBlocking { database.taskDao().getAll().single().projectId })
     }
 
     @Test fun updateTaskReschedulesAndKeepsRepeatRule() = runBlocking {

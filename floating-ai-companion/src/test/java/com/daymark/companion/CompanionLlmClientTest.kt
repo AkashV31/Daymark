@@ -261,7 +261,7 @@ class CompanionLlmClientTest {
         val secondAttemptMessages = observedMessages[1]
         assertEquals(2, secondAttemptMessages.length())
         assertEquals("system", secondAttemptMessages.getJSONObject(0).getString("role"))
-        assertEquals("Second prompt", secondAttemptMessages.getJSONObject(1).getString("content"))
+        assertTrue(secondAttemptMessages.getJSONObject(1).getString("content").endsWith("Second prompt"))
     }
 
     @Test

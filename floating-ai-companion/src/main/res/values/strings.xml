@@ -46,6 +46,12 @@
     <string name="prompt_chip_plan">Plan my today</string>
     <string name="prompt_chip_add">Add task: </string>
     <string name="appearance_section">Appearance</string>
+    <string name="match_daymark_title">Match Daymark</string>
+    <string name="match_daymark_description">Use Daymark\'s theme mode, accent, style and font, so both apps look like one.</string>
+    <string name="match_daymark_waiting">Add your Daymark token below to pick up Daymark\'s look. Until then a matching default is used.</string>
+    <string name="compact_tools_title">Compact tools for small models</string>
+    <string name="compact_tools_description">Sends 16 everyday tools instead of the full set, about half the prompt. Faster and more accurate on phone-sized models; turn off for large models.</string>
+    <string name="local_model_help">Run a model on this phone with Termux:\n1. pkg upgrade, then pkg install llama-cpp\n2. Download a small GGUF model (for example Qwen3-1.7B or Qwen3-4B-Instruct, Q4_K_M)\n3. llama-server -m model.gguf --host 127.0.0.1 --port 8080 --jinja -c 8192\nThen use http://127.0.0.1:8080/v1 above and tap Test model. Run termux-wake-lock and set Termux to Unrestricted battery use so Android won\'t close it.</string>
     <string name="endpoint_url_label">Endpoint URL</string>
     <string name="model_id_label">Model ID</string>
     <string name="bearer_token_label">Daymark bearer token</string>

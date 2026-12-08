@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Overlay bubble face: the orb and sparkles filling the whole disc. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="50dp"
+    android:height="50dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="3" android:scaleY="3">
+        <path android:pathData="M54,36 A18,18 0 1,1 53.99,36 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="38"
+                    android:startY="38"
+                    android:endX="70"
+                    android:endY="70">
+                    <item android:offset="0" android:color="#FFF2C46A" />
+                    <item android:offset="1" android:color="#FF5CC6D9" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <group android:pivotX="54" android:pivotY="54" android:scaleX="0.8" android:scaleY="0.8">
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:pathData="M54,42 Q55.4,52.6 66,54 Q55.4,55.4 54,66 Q52.6,55.4 42,54 Q52.6,52.6 54,42 Z M64.5,40 Q65,43 68,43.5 Q65,44 64.5,47 Q64,44 61,43.5 Q64,43 64.5,40 Z" />
+        </group>
+    </group>
+</vector>
