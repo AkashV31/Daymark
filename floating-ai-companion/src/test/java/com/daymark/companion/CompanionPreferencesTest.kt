@@ -90,4 +90,19 @@ class CompanionPreferencesTest {
             )
         )
     }
+
+    @Test
+    fun customProviderAuthorityMustLookLikeAPackageName() {
+        assertTrue(CompanionPreferences.isValidAuthority("com.example.app.aibridge"))
+        assertTrue(CompanionPreferences.isValidAuthority("org.dev_tools.bridge2"))
+        assertFalse(CompanionPreferences.isValidAuthority("bridge"))
+        assertFalse(CompanionPreferences.isValidAuthority("com.example/aibridge"))
+        assertFalse(CompanionPreferences.isValidAuthority("content://com.example.aibridge"))
+        assertFalse(CompanionPreferences.isValidAuthority(".com.example"))
+    }
+
+    @Test
+    fun strictSecurityIsOnByDefault() {
+        assertTrue(CompanionConfig().strictSecurity)
+    }
 }

@@ -314,6 +314,9 @@ class CompanionLlmClient(
         val connection = URL("${config.baseUrl.trimEnd('/')}$path")
             .openConnection() as HttpURLConnection
         connection.requestMethod = method
+        // Strict security: the API key only ever goes to the configured host (OpenAI-compatible
+        // APIs don't redirect). Developers can relax this for proxies that do.
+        connection.instanceFollowRedirects = !config.strictSecurity
         connection.connectTimeout = CONNECT_TIMEOUT_MILLIS
         connection.readTimeout = readTimeout
         if (config.mode == ModelMode.API) {

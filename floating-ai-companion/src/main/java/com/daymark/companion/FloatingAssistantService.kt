@@ -301,7 +301,7 @@ class FloatingAssistantService : Service() {
         llmClient = createClient(config)
         if (CompanionStyleStore.read(this) == CompanionThemeStyle.MATCH_DAYMARK) {
             // Opens with the cached look; picks up Daymark theme changes for the next open.
-            actionWorker.execute { runCatching { DaymarkAppearanceStore.refresh(applicationContext, config.daymarkToken) } }
+            actionWorker.execute { runCatching { DaymarkAppearanceStore.refresh(applicationContext, config) } }
         }
         palette = CompanionPalette.forContext(this)
         fonts = CompanionTypefaces.forContext(this)
@@ -314,7 +314,7 @@ class FloatingAssistantService : Service() {
     }
 
     private fun createClient(config: CompanionConfig): CompanionLlmClient =
-        CompanionLlmClient(config) { DaymarkBridgeClient(applicationContext, config.daymarkToken) }
+        CompanionLlmClient(config) { DaymarkBridgeClient.forConfig(applicationContext, config) }
 
     private fun refreshConfig() {
         val latest = CompanionPreferences.read(this)

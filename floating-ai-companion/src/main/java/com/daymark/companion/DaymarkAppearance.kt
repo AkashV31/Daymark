@@ -79,9 +79,9 @@ internal object DaymarkAppearanceStore {
      * Fetches Daymark's current look; call off the main thread. Returns true when it differs from
      * the cached copy, so callers know to redraw.
      */
-    fun refresh(context: Context, token: String): Boolean {
-        if (token.isBlank()) return false
-        val latest = DaymarkBridgeClient(context.applicationContext, token).appearanceJson()
+    fun refresh(context: Context, config: CompanionConfig): Boolean {
+        if (config.daymarkToken.isBlank()) return false
+        val latest = DaymarkBridgeClient.forConfig(context.applicationContext, config).appearanceJson()
         if (DaymarkAppearance.parse(latest) == null) return false
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getString(KEY_SNAPSHOT, null) == latest) return false

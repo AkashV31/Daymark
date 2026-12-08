@@ -88,4 +88,12 @@
     <string name="edge_side_right">Right side</string>
     <string name="start_minimized">Start minimized</string>
     <string name="start_minimized_description">Open as a bubble or edge strip instead of the chat window.</string>
+    <string name="security_section">Security</string>
+    <string name="security_always_on">Always on: your API key and bridge token are encrypted on this device, hosted models must use HTTPS, and local models must be on this phone.</string>
+    <string name="strict_security_title">Strict security</string>
+    <string name="strict_security_description">Only connect to the official Daymark app signed with the same key as this companion, and never follow redirects with your API key.</string>
+    <string name="strict_security_off_warning">Strict security is off. Your bridge token goes to whichever app you name below (or any Daymark build), and API requests may follow redirects. Only use apps you trust.</string>
+    <string name="custom_authority_label">Connect to another app (provider authority)</string>
+    <string name="custom_authority_hint">e.g. com.example.app.aibridge (blank = Daymark)</string>
+    <string name="custom_authority_invalid">The provider authority should look like com.example.app.aibridge.</string>
 </resources>

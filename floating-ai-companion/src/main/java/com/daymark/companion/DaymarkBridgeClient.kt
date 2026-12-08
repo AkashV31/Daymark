@@ -2,6 +2,7 @@ package com.daymark.companion
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import java.io.IOException
@@ -22,7 +23,12 @@ interface CompanionToolBridge {
     fun callTool(name: String, arguments: JSONObject): String
 }
 
-class DaymarkBridgeClient(context: Context, private val token: String) : CompanionToolBridge {
+class DaymarkBridgeClient(
+    context: Context,
+    private val token: String,
+    private val strictSecurity: Boolean = true,
+    private val customAuthority: String = ""
+) : CompanionToolBridge {
     private val appContext: Context = context.applicationContext
     private val resolver: ContentResolver = appContext.contentResolver
 
@@ -73,12 +79,52 @@ class DaymarkBridgeClient(context: Context, private val token: String) : Compani
         }
     }
 
-    private fun findAuthority(context: Context): String =
-        PROVIDER_AUTHORITIES.firstOrNull { authority ->
-            context.packageManager.resolveContentProvider(authority, 0) != null
-        } ?: throw IOException("Install Daymark and enable AI tool access in its settings.")
+    /**
+     * Picks the provider to talk to. With strict security only an official Daymark package signed
+     * with this app's key qualifies, so the token is never handed to an app that merely registered a
+     * Daymark authority. With it off, a configured third-party authority (or any Daymark build) is used.
+     */
+    private fun findAuthority(context: Context): String {
+        val packageManager = context.packageManager
+        if (!strictSecurity) {
+            val custom = customAuthority.trim()
+            if (custom.isNotEmpty()) {
+                packageManager.resolveContentProvider(custom, 0)
+                    ?: throw IOException(
+                        "No installed app provides \"$custom\". The app must be installed and declare the " +
+                            "com.daymark.companion.action.BRIDGE_PROVIDER action so the companion can see it."
+                    )
+                return custom
+            }
+            return PROVIDER_AUTHORITIES.firstOrNull { packageManager.resolveContentProvider(it, 0) != null }
+                ?: throw IOException("Install Daymark and enable AI tool access in its settings.")
+        }
+        var foundUntrusted = false
+        for (authority in PROVIDER_AUTHORITIES) {
+            val provider = packageManager.resolveContentProvider(authority, 0) ?: continue
+            val trusted = provider.packageName in DAYMARK_PACKAGES &&
+                packageManager.checkSignatures(context.packageName, provider.packageName) ==
+                PackageManager.SIGNATURE_MATCH
+            if (trusted) return authority
+            foundUntrusted = true
+        }
+        throw IOException(
+            if (foundUntrusted) {
+                "The installed Daymark isn't signed with the same key as this companion. Install both apps from the same build, or turn off Strict security in the companion's Security settings."
+            } else {
+                "Install Daymark and enable AI tool access in its settings."
+            }
+        )
+    }
 
     companion object {
+        fun forConfig(context: Context, config: CompanionConfig) = DaymarkBridgeClient(
+            context,
+            config.daymarkToken,
+            config.strictSecurity,
+            config.customProviderAuthority
+        )
+
         private const val EXTRA_AUTH_TOKEN = "auth_token"
         private const val RESULT_JSON = "result_json"
         private const val METHOD_LIST_TOOLS = "tools/list"
@@ -87,6 +133,7 @@ class DaymarkBridgeClient(context: Context, private val token: String) : Compani
         const val CANCEL_ACTION = "cancel_action"
         const val UNDO_LAST_ACTION = "undo_last_action"
         val USER_ONLY_TOOLS = setOf(CONFIRM_ACTION, CANCEL_ACTION)
+        private val DAYMARK_PACKAGES = setOf("com.daymark.app", "com.daymark.app.debug")
         private val PROVIDER_AUTHORITIES = listOf(
             "com.daymark.app.aibridge",
             "com.daymark.app.debug.aibridge"

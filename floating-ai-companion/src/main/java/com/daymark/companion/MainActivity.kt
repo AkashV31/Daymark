@@ -39,6 +39,10 @@ class MainActivity : Activity() {
     private lateinit var localHelpText: TextView
     private lateinit var hostedPrivacyText: TextView
     private var compactLocalTools = true
+    private var strictSecurity = true
+    private lateinit var customAuthorityLabel: TextView
+    private lateinit var customAuthorityField: EditText
+    private lateinit var relaxedWarningText: TextView
     private lateinit var statusCard: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var backgroundExecutor: ExecutorService
@@ -352,6 +356,34 @@ class MainActivity : Activity() {
         bridgeCard.addView(daymarkTokenField, topSpace(4))
         content.addView(bridgeCard, topSpace(14))
 
+        // Security card
+        val securityCard = paperCard()
+        securityCard.addView(eyebrowLabel(getString(R.string.security_section).uppercase()))
+        securityCard.addView(sectionDescription(getString(R.string.security_always_on)).apply { textSize = 12f }, topSpace(6))
+        strictSecurity = saved.strictSecurity
+        securityCard.addView(
+            switchRow(
+                title = getString(R.string.strict_security_title),
+                description = getString(R.string.strict_security_description),
+                checked = saved.strictSecurity
+            ) { checked ->
+                strictSecurity = checked
+                updateSecurityFields()
+            },
+            topSpace(12)
+        )
+        relaxedWarningText = sectionDescription(getString(R.string.strict_security_off_warning)).apply {
+            textSize = 12f
+            setTextColor(palette.toolErrorInk)
+        }
+        securityCard.addView(relaxedWarningText, topSpace(10))
+        customAuthorityLabel = fieldLabel(getString(R.string.custom_authority_label))
+        securityCard.addView(customAuthorityLabel, topSpace(10))
+        customAuthorityField = editField(getString(R.string.custom_authority_hint), saved.customProviderAuthority)
+        securityCard.addView(customAuthorityField, topSpace(4))
+        content.addView(securityCard, topSpace(14))
+        updateSecurityFields()
+
         // Primary CTA + balanced secondary actions + low-emphasis diagnostics
         content.addView(
             primaryButton(getString(R.string.start_floating_assistant)) {
@@ -441,6 +473,9 @@ class MainActivity : Activity() {
             )
         config.modelName.isBlank() -> getString(R.string.model_id_required)
         config.mode == ModelMode.API && config.apiKey.isBlank() -> getString(R.string.api_key_required)
+        !config.strictSecurity && config.customProviderAuthority.isNotBlank() &&
+            !CompanionPreferences.isValidAuthority(config.customProviderAuthority) ->
+            getString(R.string.custom_authority_invalid)
         else -> null
     }
 
@@ -451,7 +486,9 @@ class MainActivity : Activity() {
             modelName = modelField.text.toString().trim(),
             apiKey = apiKeyField.text.toString().trim(),
             daymarkToken = daymarkTokenField.text.toString().trim(),
-            compactLocalTools = compactLocalTools
+            compactLocalTools = compactLocalTools,
+            strictSecurity = strictSecurity,
+            customProviderAuthority = customAuthorityField.text.toString().trim()
         )
         validateConfigFields(config)?.let { validationError ->
             showStatus(validationError)
@@ -474,7 +511,7 @@ class MainActivity : Activity() {
         backgroundExecutor.execute {
             val result = runCatching {
                 CompanionLlmClient(config) {
-                    DaymarkBridgeClient(appContext, config.daymarkToken)
+                    DaymarkBridgeClient.forConfig(appContext, config)
                 }.testModel()
             }
             runOnUiThread {
@@ -494,7 +531,7 @@ class MainActivity : Activity() {
         showStatus(getString(R.string.daymark_connection_testing))
         backgroundExecutor.execute {
             val result = runCatching {
-                DaymarkBridgeClient(appContext, config.daymarkToken).listTools()
+                DaymarkBridgeClient.forConfig(appContext, config).listTools()
             }
             runOnUiThread {
                 result.onSuccess { tools ->
@@ -619,14 +656,21 @@ class MainActivity : Activity() {
         if (style == CompanionThemeStyle.MATCH_DAYMARK) refreshDaymarkAppearance()
     }
 
+    private fun updateSecurityFields() {
+        val relaxed = if (strictSecurity) View.GONE else View.VISIBLE
+        relaxedWarningText.visibility = relaxed
+        customAuthorityLabel.visibility = relaxed
+        customAuthorityField.visibility = relaxed
+    }
+
     /** Pulls Daymark's current theme in the background and redraws if it changed. */
     private fun refreshDaymarkAppearance() {
         if (CompanionStyleStore.read(this) != CompanionThemeStyle.MATCH_DAYMARK) return
-        val token = runCatching { CompanionPreferences.read(this).daymarkToken }.getOrDefault("")
-        if (token.isBlank()) return
+        val config = runCatching { CompanionPreferences.read(this) }.getOrNull() ?: return
+        if (config.daymarkToken.isBlank()) return
         val appContext = applicationContext
         backgroundExecutor.execute {
-            val changed = runCatching { DaymarkAppearanceStore.refresh(appContext, token) }.getOrDefault(false)
+            val changed = runCatching { DaymarkAppearanceStore.refresh(appContext, config) }.getOrDefault(false)
             if (changed) runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 palette = CompanionPalette.forContext(this)

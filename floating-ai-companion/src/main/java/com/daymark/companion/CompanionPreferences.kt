@@ -24,7 +24,15 @@ data class CompanionConfig(
     val apiKey: String = "",
     val daymarkToken: String = "",
     /** Send only the core tools to local models: much shorter prompts, better tool choice on small models. */
-    val compactLocalTools: Boolean = true
+    val compactLocalTools: Boolean = true,
+    /**
+     * Strict security (default): only talk to the official Daymark app signed with this app's key,
+     * and never follow HTTP redirects with the API key. Off lets developers connect another app
+     * that implements the same bridge via [customProviderAuthority].
+     */
+    val strictSecurity: Boolean = true,
+    /** Content-provider authority of a third-party bridge app; used only when strict security is off. */
+    val customProviderAuthority: String = ""
 ) {
     companion object {
         const val DEFAULT_LOCAL_URL = "http://127.0.0.1:8080/v1"
@@ -41,6 +49,8 @@ object CompanionPreferences {
     private const val KEY_API_KEY = "api_key_encrypted"
     private const val KEY_DAYMARK_TOKEN = "daymark_token_encrypted"
     private const val KEY_COMPACT_LOCAL_TOOLS = "compact_local_tools"
+    private const val KEY_STRICT_SECURITY = "strict_security"
+    private const val KEY_CUSTOM_AUTHORITY = "custom_provider_authority"
 
     fun read(context: Context): CompanionConfig {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -58,7 +68,9 @@ object CompanionPreferences {
             modelName = preferences.getString(KEY_MODEL, defaults.second).orEmpty(),
             apiKey = SecretBox.decrypt(preferences.getString(KEY_API_KEY, null)),
             daymarkToken = SecretBox.decrypt(preferences.getString(KEY_DAYMARK_TOKEN, null)),
-            compactLocalTools = preferences.getBoolean(KEY_COMPACT_LOCAL_TOOLS, true)
+            compactLocalTools = preferences.getBoolean(KEY_COMPACT_LOCAL_TOOLS, true),
+            strictSecurity = preferences.getBoolean(KEY_STRICT_SECURITY, true),
+            customProviderAuthority = preferences.getString(KEY_CUSTOM_AUTHORITY, "").orEmpty()
         )
     }
 
@@ -70,8 +82,14 @@ object CompanionPreferences {
             .putString(KEY_API_KEY, SecretBox.encrypt(config.apiKey))
             .putString(KEY_DAYMARK_TOKEN, SecretBox.encrypt(config.daymarkToken))
             .putBoolean(KEY_COMPACT_LOCAL_TOOLS, config.compactLocalTools)
+            .putBoolean(KEY_STRICT_SECURITY, config.strictSecurity)
+            .putString(KEY_CUSTOM_AUTHORITY, config.customProviderAuthority.trim())
             .apply()
     }
+
+    /** Java-package-style authority, e.g. com.example.app.aibridge. */
+    fun isValidAuthority(value: String): Boolean =
+        value.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+"))
 
     fun isAllowedBaseUrl(value: String): Boolean {
         val uri = parseBaseUrl(value) ?: return false

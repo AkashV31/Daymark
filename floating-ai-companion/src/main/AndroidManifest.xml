@@ -8,6 +8,10 @@
     <queries>
         <provider android:authorities="com.daymark.app.aibridge" />
         <provider android:authorities="com.daymark.app.debug.aibridge" />
+        <!-- Third-party bridge apps (Strict security off) declare this action to become visible. -->
+        <intent>
+            <action android:name="com.daymark.companion.action.BRIDGE_PROVIDER" />
+        </intent>
     </queries>
 
     <application

@@ -111,3 +111,28 @@ Expect the first message after starting the server to take longest (the model re
 tool list once); later messages reuse llama-server's prompt cache and are much faster. 1.7B
 models handle simple requests ("add X on Friday 5pm", "what's due this week"); use a 4B model or
 a hosted API for multi-step planning.
+
+## 5. Connecting your own app to the Floating Companion
+
+By default the companion runs with **Strict security** on (companion settings → Security). In that mode
+it only talks to the official Daymark app signed with the same key as the companion, and never follows
+HTTP redirects with your API key. To point it at another app that exposes the same bridge:
+
+1. In your app, export a `ContentProvider` (for example `com.example.app.aibridge`) whose `call()` handles:
+   - `tools/list`: return `{"ok":true,"tools":[{"name","description","inputSchema","userOnly"}]}`
+   - any tool name: run it with the JSON-object `arg` and return the result JSON
+   - optionally `daymark/appearance` for theme matching (errors are ignored)
+
+   Read the caller's token from the `auth_token` extra, and put the JSON string in the `result_json`
+   key of the returned `Bundle`. Reject calls with a missing or wrong token.
+2. So the companion can see your app on Android 11+, add any exported component (an activity or service is
+   fine) with this intent filter:
+   ```xml
+   <intent-filter>
+       <action android:name="com.daymark.companion.action.BRIDGE_PROVIDER" />
+   </intent-filter>
+   ```
+3. In the companion, turn off **Strict security**, enter your provider authority and paste your app's
+   token into the bearer-token field. Leave the authority blank to use Daymark without the signature check.
+
+With Strict security off, the token goes to whichever app owns that authority, so only use apps you trust.
