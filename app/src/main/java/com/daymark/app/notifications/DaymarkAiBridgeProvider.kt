@@ -2,6 +2,8 @@ package com.daymark.app.notifications
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
@@ -37,6 +39,16 @@ class DaymarkAiBridgeProvider : ContentProvider() {
                     resultJson = errorJson(
                         "ACCESS_DISABLED",
                         "Turn on Companion app access in Daymark Settings → AI assistant & companion access."
+                    )
+                )
+            }
+
+            if (config.strictBridgeSecurity && !isOfficialCompanion(appContext, callingPackage)) {
+                return response(
+                    ok = false,
+                    resultJson = errorJson(
+                        "UNTRUSTED_CALLER",
+                        "Daymark's Strict security only allows the official Daymark Companion. To connect another app you trust, turn off Strict security in Daymark Settings → Security."
                     )
                 )
             }
@@ -155,7 +167,13 @@ class DaymarkAiBridgeProvider : ContentProvider() {
             .put("message", message)
             .toString()
 
+    /** The caller is the Daymark Companion and signed with the same key as this app. */
+    private fun isOfficialCompanion(context: Context, caller: String?): Boolean =
+        caller == COMPANION_PACKAGE &&
+            context.packageManager.checkSignatures(context.packageName, caller) == PackageManager.SIGNATURE_MATCH
+
     companion object {
+        private const val COMPANION_PACKAGE = "com.daymark.companion"
         const val EXTRA_AUTH_TOKEN = "auth_token"
         const val RESULT_OK = "ok"
         const val RESULT_JSON = "result_json"

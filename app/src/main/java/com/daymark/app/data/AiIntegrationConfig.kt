@@ -19,6 +19,11 @@ data class AiIntegrationConfig(
     val localLlmEnabled: Boolean = false,
     /** Lets the separate companion app use Daymark's tools through the bridge provider. */
     val companionAccessEnabled: Boolean = false,
+    /**
+     * Strict security (default): the bridge provider only answers the official Daymark Companion
+     * signed with Daymark's key. Off: any app holding the bearer token may connect.
+     */
+    val strictBridgeSecurity: Boolean = true,
     val llmBaseUrl: String = DEFAULT_LLM_BASE_URL,
     val llmModelName: String = DEFAULT_LLM_MODEL
 ) {
@@ -38,6 +43,7 @@ object AiIntegrationConfigStore {
     private const val KEY_MCP_TOKEN = "mcp_bearer_token"
     private const val KEY_LLM_ENABLED = "local_llm_enabled"
     private const val KEY_COMPANION_ENABLED = "companion_access_enabled"
+    private const val KEY_STRICT_SECURITY = "strict_bridge_security"
     private const val KEY_LLM_BASE_URL = "llm_base_url"
     private const val KEY_LLM_MODEL = "llm_model_name"
 
@@ -97,6 +103,7 @@ object AiIntegrationConfigStore {
                 .putString(KEY_MCP_TOKEN, withToken.mcpBearerToken)
                 .putBoolean(KEY_LLM_ENABLED, withToken.localLlmEnabled)
                 .putBoolean(KEY_COMPANION_ENABLED, withToken.companionAccessEnabled)
+                .putBoolean(KEY_STRICT_SECURITY, withToken.strictBridgeSecurity)
                 .putString(KEY_LLM_BASE_URL, withToken.llmBaseUrl)
                 .putString(KEY_LLM_MODEL, withToken.llmModelName)
                 .apply()
@@ -171,6 +178,7 @@ object AiIntegrationConfigStore {
         mcpBearerToken = prefs.getString(KEY_MCP_TOKEN, "").orEmpty(),
         localLlmEnabled = prefs.getBoolean(KEY_LLM_ENABLED, false),
         companionAccessEnabled = prefs.getBoolean(KEY_COMPANION_ENABLED, false),
+        strictBridgeSecurity = prefs.getBoolean(KEY_STRICT_SECURITY, true),
         llmBaseUrl = prefs.getString(KEY_LLM_BASE_URL, AiIntegrationConfig.DEFAULT_LLM_BASE_URL).orEmpty(),
         llmModelName = prefs.getString(KEY_LLM_MODEL, AiIntegrationConfig.DEFAULT_LLM_MODEL).orEmpty()
     )

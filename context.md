@@ -1,6 +1,6 @@
 # Daymark — Full Repository Context
 
-Offline-first Android personal organizer with an opt-in local/hosted AI tool bridge and a separate floating Android companion app. Zero cloud sync, telemetry, or analytics.
+Offline-first Android personal organizer with an opt-in AI tool surface (in-app assistant, MCP server, bridge provider) and a separate floating companion app. No cloud sync, telemetry or analytics.
 
 ---
 
@@ -9,120 +9,171 @@ Offline-first Android personal organizer with an opt-in local/hosted AI tool bri
 | Property | `:app` (Daymark) | `:floating-ai-companion` |
 |---|---|---|
 | Package / Namespace | `com.daymark.app` (`+ .debug` suffix in debug) | `com.daymark.companion` |
+| Version | `2.0.0` (code 2) | `0.1.0` (code 1) |
 | SDKs | `minSdk = 29`, `targetSdk = 35`, `compileSdk = 35` | `minSdk = 29`, `targetSdk = 35`, `compileSdk = 35` |
 | Toolchain | AGP `8.7.3`, Kotlin `2.0.21`, JDK 17, `desugar_jdk_libs:2.1.4` | AGP `8.7.3`, Kotlin `2.0.21`, JDK 17 |
-| UI Stack | Jetpack Compose + Material 3 (BOM `2024.12.01`) | Android Framework Views (`Activity`, `WindowManager`, `GradientDrawable`) |
-| Persistence | Room `2.6.1` (SQLite, `exportSchema = true`, schema v3) + `SharedPreferences` | `SharedPreferences` + Android Keystore AES encryption (`org.json`) |
+| UI Stack | Jetpack Compose + Material 3 (BOM `2024.12.01`) | Android Views (`WindowManager` overlays, `GradientDrawable`) |
+| Persistence | Room `2.6.1` (schema v3, exported to `app/schemas/`) + `SharedPreferences` | `SharedPreferences` + Android Keystore AES-GCM for secrets (`org.json`) |
+| Release build | R8 + resource shrinking, signed with `daymark-release.jks`; fails without it | R8 + resource shrinking, same keystore; unsigned APK without it |
 
 ### Common Gradle Commands (Windows: `.\gradlew.bat`, Unix/CI: `./gradlew`)
 ```powershell
 .\gradlew.bat :app:assembleDebug :floating-ai-companion:assembleDebug
-.\gradlew.bat :app:testDebugUnitTest :floating-ai-companion:testDebugUnitTest
-.\gradlew.bat :app:lintDebug :floating-ai-companion:lintDebug
-.\gradlew.bat :app:connectedDebugAndroidTest
+.\gradlew.bat testDebugUnitTest                         # both modules' JVM tests (what CI runs)
+.\gradlew.bat :app:connectedDebugAndroidTest            # instrumented; reinstalls the app (wipes data + token)
+.\gradlew.bat :app:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
 ```
-- **Release builds (`assembleRelease`)** require `daymark-release.jks` at repo root and env vars `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` (`app/build.gradle.kts`). Release enables R8 minification and resource shrinking (`app/proguard-rules.pro`).
-- **CI (`.github/workflows/build.yml`)** runs `testDebugUnitTest`, `assembleDebug`, and `assembleRelease` (with an ephemeral key) on pushes/PRs to `main`/`master`.
+- **Release builds** need `daymark-release.jks` at the repo root and `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` env vars. Both modules use the same key so the strict-security signature checks pass.
+- **CI (`.github/workflows/build.yml`)** runs `testDebugUnitTest`, `assembleDebug`, then `assembleRelease` with a throwaway key, on pushes/PRs to `main`/`master`.
+- `.gitignore` excludes build outputs, keystores and credential files, `local.properties`, local model files (`*.gguf`), IDE folders and `.claude/`. `.gitattributes` keeps the repo LF (`gradlew` LF, `*.bat` CRLF) and marks fonts/audio/images as binary.
 
 ---
 
 ## 2. Main App Architecture (`app/src/main/java/com/daymark/app`)
 
 ### Entry & Dependency Injection
-- `DaymarkApplication.kt`: Manual singleton container lazily owning `database` (`DaymarkDatabase`) and `repository` (`DaymarkRepository`). Initializes default preferences/dashboard/sounds and calls `ReminderScheduler.rescheduleAll()` on startup.
-- `MainActivity.kt`: Single `ComponentActivity` with splash screen (`Theme.Daymark.Splash`), edge-to-edge UI, `DaymarkViewModel.Factory`, and deep-link routing from reminder notification taps (`ReminderReceiver.EXTRA_OWNER_TYPE` / `EXTRA_OWNER_ID`).
+- `DaymarkApplication.kt`: manual container lazily owning `database`, `repository` and the single shared `toolRegistry`. Seeds defaults and calls `ReminderScheduler.rescheduleAll()` on startup.
+- `MainActivity.kt`: single `ComponentActivity` with splash screen (`Theme.Daymark.Splash`), edge-to-edge UI, notification deep links, and `onStart` resume of `McpBridgeService` when MCP is enabled.
 
 ### Data Layer (`data/`)
-- `Entities.kt` & `DaymarkDatabase.kt`: Room database (`version = 3`, schemas in `app/schemas/`, migrations `MIGRATION_1_2` and `MIGRATION_2_3`). Tables:
+- `Entities.kt` & `DaymarkDatabase.kt`: Room database `version = 3`, migrations `MIGRATION_1_2`, `MIGRATION_2_3`. Tables:
   - Planning: `tasks`, `subtasks`, `recurrence_rules`, `events`, `deadlines`, `goals`, `milestones`, `projects`, `courses`, `course_modules`, `notes`
-  - Tagging & Tracking: `tags`, `task_tag_cross_ref`, `note_tag_cross_ref`, `task_completions`, `goal_activities`
-  - Config & Alerts: `reminders`, `user_preferences`, `dashboard_configuration`, `notification_sounds`, `notification_channel_configuration`, `backup_metadata`
-- `DaymarkRepository.kt`: Single write gateway. Multi-entity operations run inside Room transactions (`saveTaskWithSubtasks`, `saveProjectWithMilestones`, `saveCourseWithModules`). Deletions return undo snapshots consumed by `DaymarkViewModel`. Triggers `ReminderScheduler` refresh on schedule/reminder mutations and resets `lastDeliveredAtMillis`/`snoozedUntilMillis` when rolling recurring reminders forward.
-- `BackupManager.kt`: Full JSON export/import of organizer data (explicitly excludes `AiIntegrationConfig` credentials).
-- `AiIntegrationConfig.kt` (`AiIntegrationConfigStore`): `StateFlow`-backed `SharedPreferences` (`daymark_ai_integration`) holding MCP bridge & local/hosted LLM settings, bearer token generation/constant-time verification (`tokenMatches`), and URL validation (HTTPS or loopback HTTP only).
-- `AppearancePreferencesStore.kt`: `StateFlow`-backed `SharedPreferences` (`daymark_appearance_style`) storing `DesignStyle` (`CALM_STUDIO` / `CLASSIC`, `EDITORIAL_PAPER` / `EDITORIAL`, `CRISP_MINIMAL` / `MINIMAL`) and `FontChoice` (`STYLE_DEFAULT` / `AUTO`, `PLUS_JAKARTA` / `JAKARTA`, `EDITORIAL_SERIF`, `INTER_STUDIO` / `INTER`, `CLASSIC_SYSTEM` / `SYSTEM`).
+  - Tagging & tracking: `tags`, `task_tag_cross_ref`, `note_tag_cross_ref`, `task_completions`, `goal_activities`
+  - Config & alerts: `reminders`, `user_preferences`, `dashboard_configuration`, `notification_sounds`, `notification_channel_configuration`, `backup_metadata`
+- `DaymarkRepository.kt`: the only write path. Multi-record saves are transactional (`saveTaskWithSubtasks`, `saveProjectWithMilestones`, `saveCourseWithModules`). Deletes return snapshots used by `restore*` for Undo.
+- `BackupManager.kt`: JSON export/import of organizer data; never includes `AiIntegrationConfig`.
+- `AiIntegrationConfig.kt` (`AiIntegrationConfigStore`): `StateFlow`-backed prefs (`daymark_ai_integration`):
+  - Fields: `mcpEnabled`, `mcpAllowLan`, `mcpPort`, `mcpBearerToken`, `localLlmEnabled`, `companionAccessEnabled`, `strictBridgeSecurity` (default **true**), `llmBaseUrl`, `llmModelName`.
+  - Token: 32 random bytes from `SecureRandom`, compared in constant time (`tokenMatches`).
+  - URL validation: HTTPS, or HTTP on loopback only.
+- `AppearancePreferencesStore.kt`: `DesignStyle` (Calm Studio, Editorial Paper, Crisp Minimal) and `FontChoice` (match style, Figtree, Plus Jakarta Sans, Newsreader & Figtree, Inter Studio, System Sans).
 
-### Domain Layer (`domain/`)
-Pure Kotlin unit-tested logic:
-- `RecurrenceEngine.kt`: Deterministic virtual occurrence projection (`DAILY`, `WEEKDAYS`, `WEEKLY` weekday bitmasks, `MONTHLY` anchor-day clamping, `CUSTOM`) with end-date/count limits. Recurring occurrences are projected dynamically rather than materialized upfront; completions key on `(seriesId, occurrenceDateEpochDay)`.
-- `ReminderPlanner.kt`: Resolves `AlarmManager` trigger instants for tasks, events, and deadlines across timezones.
-- `QuickCaptureParser.kt`: Offline natural-language parser (relative dates, times, `!priority`, `#category` tags).
-- `CompletionInsights.kt`: Weekly completion metrics (`lastSevenDays`).
-- `focus/PomodoroRules.kt`: Pomodoro interval state transitions (`FOCUS`, `SHORT_BREAK`, `LONG_BREAK`) and duration clamping.
-- `assistant/AssistantContext.kt` & `AssistantProvider.kt`: Builds structured planner context (`AssistantContextBuilder`) for optional assistant providers.
+### Domain Layer (`domain/`) — pure, unit-tested
+- `RecurrenceEngine.kt`: virtual occurrence projection (daily, weekdays, weekly masks, monthly anchor-day clamping, custom) with end-date/count limits; completions keyed on `(seriesId, occurrenceDateEpochDay)`.
+- `ReminderPlanner.kt`, `QuickCaptureParser.kt`, `CompletionInsights.kt`, `focus/PomodoroRules.kt`, `assistant/` (planner context for assistants).
 
 ### Notifications & Alarms (`notifications/`)
-- `ReminderScheduler.kt`: Process-wide `Mutex`-guarded `rescheduleAll()` using `AlarmManager.setExactAndAllowWhileIdle()`.
-- `ReminderReceiver.kt` & `NotificationActionReceiver.kt`: Builds alert notifications with Complete / Snooze (10m) actions and custom sound support (`NotificationChannels.kt`, `NotificationSoundImporter.kt`, 9 `.wav` sounds in `res/raw/`).
-- `RescheduleReceiver.kt`: Restores alarms on `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, `TIMEZONE_CHANGED`, `DATE_CHANGED`, and `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`.
+- `ReminderScheduler.kt`: process-wide `Mutex`-guarded `rescheduleAll()` using exact alarms.
+- `ReminderReceiver.kt`, `NotificationActionReceiver.kt`, `NotificationChannels.kt`, `NotificationSoundImporter.kt` (9 bundled `.wav` tones).
+- `RescheduleReceiver.kt`: exported for `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, `TIMEZONE_CHANGED`, `DATE_CHANGED`, `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`; ignores any other action so other apps can't trigger rescheduling.
 
-### Shared AI Tool Surface & Bridges (`notifications/` & `ai/`)
-All three AI integrations execute against one shared tool registry (`DaymarkToolRegistry.kt`) exposing 9 canonical tools:
-1. `add_task`
-2. `complete_task`
-3. `list_tasks`
-4. `add_reminder`
-5. `get_agenda`
-6. `search_notes`
-7. `create_note`
-8. `list_deadlines`
-9. `update_goal_progress`
+### Shared AI Tool Surface (`ai/tools/`)
+`DaymarkToolRegistry` (single instance at `DaymarkApplication.toolRegistry`; never construct per call, since its create-dedupe mutex and pending-confirmation store must be shared) assembles **41 tools**:
 
-Front ends (all opt-in and off by default; none start on boot):
-- **In-app AI (`ai/LocalLlmClient.kt` + `ui/sheets/AiCommandSheet.kt`)**: Calls an OpenAI-compatible `/v1` endpoint (HTTPS or loopback HTTP), loops tool calls via `DaymarkToolRegistry`, preserves `extra_content` (`thought_signature`), strips `<think>` blocks, supports cancellation, and renders a collapsible `ToolDebugGroupCard`.
-- **MCP Server (`notifications/McpBridgeService.kt` + `McpRequestHandler.kt`)**: `specialUse` foreground service serving JSON-RPC `2025-03-26` on `POST /mcp` (default `127.0.0.1:8765`, optional LAN toggle, bearer-token auth).
-- **Bridge Provider (`notifications/DaymarkAiBridgeProvider.kt`)**: Exported `ContentProvider` at `${applicationId}.aibridge` exposing `tools/list` and tool execution with bearer-token verification when `localLlmEnabled` is active.
+| Area | Tools |
+|---|---|
+| Overview (`OverviewTools`) | `get_overview` (includes `dueNext7Days`), `search_all` |
+| Tasks (`TaskTools`) | `add_task` (lenient: unknown project/goal/course links are skipped with `warnings`), `update_task`, `list_tasks`, `get_task`, `complete_task`, `uncomplete_task`, `add_subtask`, `complete_subtask`, `delete_task`, `add_reminder` |
+| Schedule (`ScheduleTools`) | `get_agenda`, `add_event`, `update_event`, `delete_event`, `add_deadline`, `update_deadline`, `complete_deadline`, `delete_deadline`, `list_deadlines` |
+| Notes (`NoteTools`) | `search_notes`, `create_note`, `update_note`, `delete_note` |
+| Planning (`PlanningTools`) | `list_goals`, `add_goal`, `update_goal`, `update_goal_progress`, `delete_goal`, `list_projects`, `add_project`, `update_project`, `delete_project`, `list_courses`, `add_course`, `update_course`, `delete_course` |
+| Safety | `confirm_action`, `cancel_action` (user-only, `UserOnlyTools`), `undo_last_action` |
+
+- `ToolArgs.kt`: lenient argument parsing and id-or-title resolution.
+- `ToolContext.kt`: resolvers (including `resolveLinkOrSkip`) and JSON builders.
+- `PendingActionStore.kt`: holds confirmations for 10 minutes, single use.
+- Destructive tools and FUTURE/ALL series edits return `CONFIRMATION_REQUIRED` + `confirmationId`. Front ends must hide `confirm_action`/`cancel_action` from models and call them only from a user tap.
+- Assistant prompt rules: `ai/DaymarkAssistantRules.kt` (the companion keeps a copy in `CompanionLlmClient.ASSISTANT_RULES`).
+
+### Front ends (all opt-in, off by default, none start on boot)
+- **In-app assistant** (`ai/LocalLlmClient.kt` + `ui/sheets/AiCommandSheet.kt`):
+  - Calls an OpenAI-compatible `/v1` endpoint and runs the tool loop with Confirm/Cancel/Undo cards.
+  - Strips `<think>` blocks.
+- **MCP server** (`notifications/McpBridgeService.kt` + Android-free `McpRequestHandler.kt`): `specialUse` foreground service, JSON-RPC over `POST /mcp` (default `127.0.0.1:8765`; LAN opt-in).
+  - Protocol versions `2025-06-18` and `2025-03-26` (negotiated).
+  - Requests: bearer token required; `Origin` must be loopback; `OPTIONS` answered before auth; batches rejected with `-32600`; `GET` gets 405.
+  - Limits: 1 MB body, 8 concurrent connections, 10 s socket timeout.
+- **Bridge provider** (`notifications/DaymarkAiBridgeProvider.kt`): exported `ContentProvider` at `${applicationId}.aibridge`. Each call is checked in this order:
+  1. "Companion app access" (`companionAccessEnabled`) must be on.
+  2. **Strict security** (`strictBridgeSecurity`, Settings → Security): the caller must be `com.daymark.companion` signed with Daymark's key, otherwise `UNTRUSTED_CALLER`.
+  3. Bearer token check.
+  4. `tools/list`, `daymark/appearance` (from `ui/theme/AppearanceSnapshot`), or a tool call. Calls run on binder threads under a 20 s timeout.
 
 ### UI Layer (`ui/`)
-- `DaymarkViewModel.kt`: Centralized reactive `StateFlow` container wrapping repository calls with Undo snackbar feedback.
-- `DaymarkApp.kt`: Root `Scaffold`, bottom `NavigationBar` (`Home`, `Schedule`, `Tasks`, `Notes`, `More`), conditional `+` FAB (hidden on `Focus`, `Settings`, `Insights`, `More Hub`), `BackHandler` stack, and sheet orchestration.
+- `DaymarkViewModel.kt`: central `StateFlow` state holder; mutations go through a safe-launch helper with Undo snackbars.
+- `DaymarkApp.kt`: root `Scaffold`, bottom navigation (`Home`, `Schedule`, `Tasks`, `Notes`, `More`), FAB, `BackHandler` stack, sheet orchestration.
 - `screens/`:
-  - `HomeScreen.kt`: Masthead with `Ask AI` & `Search` header actions, customizable `DashboardWidgets` (`TodayProgressCard`, `NextUpCard`, `Needs attention`, `Today's tasks`, `Deadlines`, `Goals`, `Courses`, `Recent notes`, `Insights`).
-  - `ScheduleScreen.kt`: `Day`, `3 days`, `Week`, `Month`, `Agenda` views with virtual recurrence expansion (`MAX_EXPANSION = 180`).
-  - `TasksScreen.kt`: Filter ledger (`Focus`, `Today`, `Upcoming`, `Overdue`, `Anytime`, `Completed`, `All`).
-  - `NotesScreen.kt`: Pinned + recent searchable notes.
-  - `FocusScreen.kt`: Watch-dial Pomodoro timer (`15m`/`25m`/`45m`/`60m`/`90m` + `-`/`+` 5m steps), task linking, and `FocusAudioController` ambient sound playback.
-  - `MoreScreens.kt`: `MoreHubScreen`, `GoalsScreen`, `ProjectsScreen`, `CoursesScreen`, `DeadlinesScreen`, `InsightsScreen`.
-  - `SettingsScreen.kt`: **Design & Appearance** (`DesignStylePreviewTile`, `FontChoice` live specimens, mode bar, 10 accent palettes + Dynamic), notifications/sounds, dashboard widget order, JSON backup/restore, and MCP / AI bridge settings.
-- `sheets/`: `CreationSheets.kt` (all editors + `QuickCaptureSheet` + `AddActionSheet`), `SearchSheet.kt`, `AiCommandSheet.kt`.
-- `components/DaymarkComponents.kt` & `theme/DaymarkTheme.kt` / `Motion.kt`: Shared design tokens (`LocalDaymarkDesign`), bundled `Plus Jakarta Sans`, `Newsreader`, and `Inter` variable font families (`res/font/`), `SoftCard`, `ScreenHeader`, `TaskRow`, `ProgressRing`, `EmptyState`.
+  - Home: customizable dashboard.
+  - Schedule: `Day`, `3 days`, `Week`, `Month`, `Agenda`.
+  - Tasks: Focus, Today, Upcoming, Overdue, Anytime, Completed, All.
+  - Notes and Focus (Pomodoro, 15 to 90 min, ambient audio).
+  - `MoreScreens.kt`: Goals, Projects, Courses, Deadlines, Insights.
+  - `SettingsScreen.kt`:
+    - Appearance: mode, 10 accents + Dynamic, design style, font.
+    - Notifications and sounds, dashboard order, backup.
+    - **Agent integrations** (MCP), **AI assistant & companion access**, **Security**.
+- `sheets/`: `CreationSheets.kt` (editors, quick capture), `SearchSheet.kt`, `AiCommandSheet.kt`.
+- `components/`, `theme/` (`DaymarkTheme.kt`, `Motion.kt`, `AppearanceSnapshot.kt`).
+- Fonts: Figtree, Plus Jakarta Sans, Newsreader, Inter (`res/font/`).
+
+### Brand assets (`res/`)
+- Launcher: cream background with a rising half-sun, horizon and checked bookmark (`ic_launcher_background`/`_foreground`/`_monochrome`, adaptive `mipmap-anydpi-v26`).
+- Splash icon `ic_daymark_splash` has a `drawable-night` variant.
+- In-app mark `ic_daymark_mark`; notification silhouette `ic_stat_daymark`.
 
 ---
 
 ## 3. Floating AI Companion (`floating-ai-companion/src/main/java/com/daymark/companion`)
 
-Standalone APK (`com.daymark.companion`) with zero Room/Compose dependencies (`minSdk = 29`):
-- **Setup & Launcher Shortcut (`MainActivity.kt`, `res/xml/shortcuts.xml`)**: Launcher shortcut (`ACTION_START_ASSISTANT`), appearance selector, Local Loopback vs Hosted API mode switcher, encrypted secret entry, `Test model` / `Test Daymark` diagnostics, and `POST_NOTIFICATIONS` + `SYSTEM_ALERT_WINDOW` permission flow.
-- **Theme & Fonts (`CompanionPalette.kt`)**: Shared `CompanionThemeStyle` (`AUTO_PAPER`, `WARM_LIGHT`, `WARM_DARK`, `CALM_STUDIO`), hairline `GradientDrawable` builders, and `CompanionTypefaces` loading `res/font/newsreader.ttf` + `res/font/plus_jakarta_sans.ttf`.
-- **Overlay Service (`FloatingAssistantService.kt`)**: `specialUse` foreground `WindowManager` overlay with drag bounds clamping (`OverlayGeometry`), IME resize handling (`fitAboveIme`), 1-tap starter prompt chips, in-flight `Cancel`, `Clear`, and collapsible `ToolDebugGroup` (`ToolDebugSummary`).
-- **Model Client (`CompanionLlmClient.kt`)**: Generation-scoped cancellation (`CompanionCancelledException`), OpenAI-compatible tool-call loop, array error parsing, `<think>` stripping, and fenced `<tool_call>` fallback parsing.
-- **Bridge Client & Secrets (`DaymarkBridgeClient.kt`, `CompanionPreferences.kt`)**: Resolves `com.daymark.app.aibridge` or `com.daymark.app.debug.aibridge` via `PackageManager` (`<queries>` declared in manifest); encrypts API key & Daymark bearer token with Android Keystore (`daymark_companion_secrets`, excluded from backups via `backup_rules.xml` / `data_extraction_rules.xml`).
+Standalone APK (`com.daymark.companion`), no Room/Compose:
+- **`MainActivity.kt`**: the settings screen. Cards, top to bottom:
+  - Appearance: style picker, **Match Daymark** default.
+  - When minimized: bubble/edge strip, side, start minimized.
+  - Model: Local vs API key, endpoint, model ID, encrypted API key, compact local tools.
+  - Connect Daymark: bearer token.
+  - **Security**: Strict security switch and custom provider authority.
+
+  Then Start/Save/Stop buttons, plus *Test model* / *Test Daymark* diagnostics. Launcher shortcut in `res/xml/shortcuts.xml`.
+- **`FloatingAssistantService.kt`**: `specialUse` foreground service that owns the overlay windows.
+  - Modes: CHAT (`ChatPanel`), draggable BUBBLE, thin EDGE strip (`OverlayViews.kt`).
+  - Collapsing: outside-tap collapse (`FLAG_WATCH_OUTSIDE_TOUCH`); drag to the bottom to dismiss.
+  - Status: unread dot and busy ring.
+  - Notification actions: Open chat / Settings / Stop.
+  - Window math lives in the pure `OverlayGeometry`; idle style and position persist in `OverlayPreferences`.
+- **`CompanionLlmClient.kt`**: OpenAI-compatible tool loop.
+  - Limits: `MAX_TOOL_ROUNDS = 6`, history capped at 8 turns, 2 MB response cap.
+  - Prompt: kept stable (the current time goes in the user message as a context line) so local servers can cache the prefix.
+  - LOCAL mode sends only `COMPACT_LOCAL_TOOLS` (16) unless turned off; Qwen-style `</think>` stripping.
+  - Repeated identical failures stop with `REPEATED_FAILURE`.
+  - Timeouts: 120 s hosted, 300 s local.
+  - Redirects are not followed while strict security is on.
+- **`DaymarkBridgeClient.kt`**: calls Daymark's provider. Use `DaymarkBridgeClient.forConfig(context, config)`.
+  - Strict security on: only `com.daymark.app` / `com.daymark.app.debug` with a matching signature.
+  - Strict security off: any Daymark build, or a third-party authority made visible via the `com.daymark.companion.action.BRIDGE_PROVIDER` `<queries>` intent.
+- **`CompanionPreferences.kt`**: `CompanionConfig` (`strictSecurity` defaults to true, `customProviderAuthority`).
+  - Validation: model URL (loopback for LOCAL, HTTPS or loopback for API) and authority format.
+  - Secrets: `SecretBox` encrypts them with an Android Keystore AES-GCM key; they're excluded from backups.
+- **`CompanionPalette.kt` / `DaymarkAppearance.kt`**: styles (`MATCH_DAYMARK`, Auto paper, Warm light, Charcoal, Calm light). Match Daymark caches Daymark's `daymark/appearance` snapshot and scales radii.
+- Brand assets: cream adaptive launcher with a gold-to-teal orb, sparkle and orbit ring (`ic_launcher_*`), bubble face `ic_companion_orb`, notification silhouette `ic_stat_companion`.
 
 ---
 
 ## 4. Security & Privacy Rules
-- `network_security_config.xml` in both modules disables cleartext HTTP (`cleartextTrafficPermitted="false"`) except explicit loopback hosts (`localhost`, `127.0.0.1`, `::1`).
-- Never commit `daymark-release.jks`, `*.keystore`, `local.properties`, bearer tokens, or API keys.
-- Preserve opt-in behavior: MCP server and local/companion AI access stay off unless explicitly enabled by the user.
+- `network_security_config.xml` in both modules disables cleartext HTTP except `localhost`, `127.0.0.1`, `::1`.
+- Never commit `daymark-release.jks`, `*.keystore`, `local.properties`, bearer tokens, API keys or model files.
+- Keep everything opt-in: MCP, in-app assistant and companion access stay off until the user enables them; nothing starts on boot.
+- Keep **Strict security** defaulting to on in both apps.
+- Never log tokens or API keys. Never add `confirm_action`/`cancel_action` to what a model can call.
+- Setup guides for Hermes, OpenClaw, on-phone llama.cpp and third-party bridge apps: `docs/connecting-agents.md`.
 
 ---
 
 ## 5. Automated Test Suites
 
-### `:app` JVM Unit Tests (`app/src/test/java/com/daymark/app`) — 25 tests
-- `data/AiIntegrationConfigTest.kt` (2 tests)
-- `domain/assistant/AssistantContextBuilderTest.kt` (2 tests)
-- `domain/CompletionInsightsTest.kt` (1 test)
-- `domain/QuickCaptureParserTest.kt` (6 tests)
-- `domain/RecurrenceEngineTest.kt` (10 tests)
-- `domain/ReminderPlannerTest.kt` (4 tests)
+### `:app` JVM unit tests (`app/src/test/java/com/daymark/app`) — 46 tests
+- `ai/tools/PendingActionStoreTest.kt` (4), `ai/tools/ResolveByIdOrTitleTest.kt` (6), `ai/tools/ToolArgsTest.kt` (6)
+- `data/AiIntegrationConfigTest.kt` (2)
+- `domain/assistant/AssistantContextBuilderTest.kt` (2), `domain/CompletionInsightsTest.kt` (1), `domain/QuickCaptureParserTest.kt` (6), `domain/RecurrenceEngineTest.kt` (10), `domain/ReminderPlannerTest.kt` (4)
+- `notifications/McpRequestHandlerTest.kt` (5)
 
-### `:app` Instrumented Tests (`app/src/androidTest/java/com/daymark/app`)
-- `data/DaymarkDatabaseTest.kt` (Room CRUD, transactions, recurring reminders reset, migrations)
-- `ui/DaymarkNavigationTest.kt` (Compose navigation smoke tests)
+### `:app` instrumented tests (`app/src/androidTest/java/com/daymark/app`) — 23 tests
+- `ai/tools/ToolRegistryTest.kt` (12): end-to-end registry against in-memory Room, including confirm/undo, lenient links and concurrent reminder dedupe
+- `data/DaymarkDatabaseTest.kt` (9): CRUD, transactions, migrations
+- `ui/DaymarkNavigationTest.kt` (2): Compose navigation smoke tests
 
-### `:floating-ai-companion` JVM Unit Tests (`floating-ai-companion/src/test/java/com/daymark/companion`) — 14 tests
-- `CompanionLlmClientTest.kt` (6 tests)
-- `CompanionPreferencesTest.kt` (2 tests)
-- `OverlayGeometryTest.kt` (3 tests)
-- `ToolDebugSummaryTest.kt` (3 tests)
+### `:floating-ai-companion` JVM unit tests (`floating-ai-companion/src/test/java/com/daymark/companion`) — 29 tests
+- `CompanionLlmClientTest.kt` (9)
+- `CompanionPreferencesTest.kt` (4): includes authority validation and strict-by-default
+- `LocalModelBehaviourTest.kt` (5): against a fake local OpenAI server
+- `OverlayGeometryTest.kt` (8)
+- `ToolDebugSummaryTest.kt` (3)
