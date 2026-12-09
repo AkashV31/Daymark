@@ -1,7 +1,7 @@
 # Daymark 🧭
 
-> **A calm, offline-first personal organization system for Android.**  
-> Effortlessly unify your tasks, recurring schedules, deadlines, notes, courses, and long-term goals — without cloud lock-in, tracking, or subscription fatigue.
+> **A calm, offline-first personal organization system for Android, with an optional AI companion.**
+> Tasks, recurring schedules, deadlines, notes, courses and long-term goals in one place, with no cloud lock-in, tracking or subscriptions.
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Android Min SDK](https://img.shields.io/badge/Android-10.0%2B%20(API%2029)-brightgreen.svg)](https://developer.android.com)
@@ -12,172 +12,236 @@
 
 ## 🌟 Overview
 
-Most productivity apps today are cluttered with subscriptions, ads, and forced cloud syncing that compromises your privacy. **Daymark** is designed from the ground up to be calm, intentional, and entirely self-contained on your device.
+This repository contains two Android apps:
 
-Whether you're managing complex course syllabi, tracking multi-step projects, scheduling recurring routines, or capturing thoughts on the fly, Daymark gives you a coherent, single view of your day.
+| App | Module | Package | What it is |
+|---|---|---|---|
+| **Daymark** | `:app` | `com.daymark.app` (`.debug` suffix in debug builds) | The organizer. All your data lives here, on the device. |
+| **Daymark Companion** | `:floating-ai-companion` | `com.daymark.companion` | An optional floating AI assistant that works over any app and reads/writes Daymark through a secured bridge. |
+
+Daymark works fully on its own. Every AI feature (the in-app assistant, the companion and the MCP server for agents such as Hermes or OpenClaw) is **off until you turn it on**.
 
 ---
 
-## ✨ Features
+## ✨ Daymark features
 
-### 📋 Intelligent Tasks & Subtasks
-* **Priority Levels:** Organize by `Low`, `Normal`, `High`, or `Critical` with subtle visual indicators.
-* **Interactive Checklist / Subtasks:** Break down larger tasks into step-by-step checklists with live progress tracking.
-* **Flexible Organization:** Associate tasks with Projects, Goals, Courses, and custom Categories.
-* **Time Estimates & Notes:** Add estimated durations and private notes to any task.
+### 📋 Tasks & subtasks
+* Priorities `Low`, `Normal`, `High`, `Critical`, with subtle indicators.
+* Subtask checklists with live progress.
+* Link tasks to projects, goals, courses and categories; add time estimates and notes.
 
-### 🔁 Powerful Recurrence Engine
-* **Flexible Schedules:** Daily, Weekdays, Weekly (with multi-day weekday selection masks), Monthly, and Custom intervals.
-* **Smart End Conditions:** Repeat indefinitely, end on a specific date, or stop after an exact occurrence count.
-* **Granular Edits:** Choose whether edits apply to *This occurrence*, *This and future*, or the *Entire series*.
-* **Virtual Projection:** Fast, low-memory virtual occurrence projection across schedule views.
+### 🔁 Recurrence engine
+* Daily, weekdays, weekly (multi-day), monthly (anchored to the start day, clamped in short months) and custom intervals.
+* End never, on a date, or after a number of occurrences.
+* Edit *this occurrence*, *this and future*, or *the whole series*.
+* Occurrences are projected virtually, not stored one by one, so long series stay fast.
 
-### 📅 Calendar & Schedule
-* **Dynamic Views:** Fluid switching between **Agenda**, **Day**, **3-Day**, and **Week** views.
-* **Unified Timeline:** See your tasks, calendar events, and looming deadlines in a single, conflict-free chronological schedule.
+### 📅 Schedule
+* **Day**, **3 days**, **Week**, **Month** and **Agenda** views.
+* Tasks, events and deadlines on one timeline.
 
-### ⏰ Bulletproof Background Notifications
-* **Survives Process Termination:** Built on Android's native `AlarmManager.setExactAndAllowWhileIdle()` (`RTC_WAKEUP`). Reminders fire punctually even when the app is cleared from Recents or your device is in deep Doze sleep.
-* **Reboot & Timezone Resilience:** Listens for `BOOT_COMPLETED`, `TIME_SET`, and `TIMEZONE_CHANGED` system broadcasts to restore all alarms automatically.
-* **Actionable Alerts:** Complete or snooze (10m) tasks straight from the notification shade without launching the app.
-* **Custom Sounds:** Includes 9 built-in notification tones plus the Android default, with support for importing your own audio tones.
+### ⏰ Reliable reminders
+* Exact alarms (`setExactAndAllowWhileIdle`) that fire even after the app is swiped away or the phone is dozing.
+* Restored automatically after reboot, app update, time, date or timezone changes.
+* Complete or snooze (10 min) from the notification.
+* "Loud reminders" uses the alarm stream; 9 bundled tones, the system default, or your own imported sound.
 
-### 🔌 Optional MCP & Local AI
-* The MCP server is off by default and binds to `127.0.0.1:8765`; LAN access must be enabled separately.
-* Its shared tool registry supports task creation/completion/listing, reminders, agenda lookup, note search/creation, deadlines, and goal progress.
-* An independently opt-in local assistant connects to an OpenAI-compatible `/v1` endpoint (by default `http://127.0.0.1:8080/v1`) and can execute the same tools.
-* The exported content provider uses the same bearer token. Tokens are masked in Settings and excluded from Daymark JSON backups.
-* Neither integration starts on boot. Turning both off leaves the server stopped and the in-app AI interface hidden.
+### 🎯 Goals, 🗂️ projects & 📚 courses
+* Goals with milestones and progress that includes linked task activity.
+* Multi-step projects with milestones.
+* Courses with credit hours, instructors and module checklists.
 
-### 🪟 Floating AI Companion
-* `floating-ai-companion` is a separate Android app with a launcher shortcut that starts a movable, system-wide assistant window.
-* Configure a local OpenAI-compatible model (loopback only) or a hosted OpenAI-compatible API (HTTPS). API keys and the Daymark bridge token are encrypted with an Android Keystore key and are not included in Android backups.
-* The companion discovers tool schemas from Daymark's authenticated provider and currently supports Daymark's nine shared tools. Enable **AI tool access** in Daymark Settings and paste its copied bearer token into the companion.
-* Grant the companion **Display over other apps** permission before starting the overlay. The user-started overlay runs as a `specialUse` foreground service and stops when its window is closed.
-* Hosted API mode sends prompts and any included Daymark data to the configured endpoint. Local mode uses the configured local server; its HTTP connection is restricted to loopback.
+### 📝 Notes
+* Pinned and searchable notes; search covers titles and body text.
 
-Build both debug APKs from the repository root with `.\gradlew.bat :app:assembleDebug :floating-ai-companion:assembleDebug`. Install Daymark first, then install the companion APK from `floating-ai-companion/build/outputs/apk/debug/floating-ai-companion-debug.apk`; the Daymark debug APK is `app/build/outputs/apk/debug/app-debug.apk`.
-
-For a separate companion app to discover Daymark on Android 11+, declare both Daymark authorities in its manifest:
-
-```xml
-<queries>
-    <provider android:authorities="com.daymark.app.aibridge" />
-    <provider android:authorities="com.daymark.app.debug.aibridge" />
-</queries>
-```
-
-### 🎯 Goals & Milestone Tracking
-* Long-term ambition tracking divided into tangible, achievable milestones.
-* Progress bars that reflect both milestone completions and linked task activity.
-
-### 📚 Course & Learning Modules
-* Dedicated space for students and lifelong learners.
-* Track individual courses, credit hours, instructors, and module checklists.
-
-### 📝 Pinned & Searchable Notes
-* Fast markdown-ready note editor.
-* Pin important notes to the top; search across titles and body text with instant query matching.
-
-### ⚡ Natural Language Quick Capture
-* Offline NLP parser for instant input:
+### ⚡ Quick capture
+* Offline natural-language parsing:
   ```
   Submit research draft tomorrow at 5pm !high #college
   ```
-  Automatically recognizes relative dates (`tomorrow`, `next friday`), times (`5pm`, `14:30`), priorities (`!critical`, `!high`), and categories (`#tag`).
+  Understands relative dates (`tomorrow`, `next friday`), times (`5pm`, `14:30`), priorities (`!critical`, `!high`) and categories (`#tag`).
 
-### 🎨 Material 3 & Curated Aesthetics
-* 8 curated color themes: **Daymark Light**, **Daymark Dark**, **Lavender**, **Ocean**, **Sage**, **Rose**, **Monochrome**, and **System Default**.
-* Customizable dashboard widgets on the Home screen that you can reorder to suit your workflow.
+### ⏱️ Focus & insights
+* Pomodoro focus timer (15 to 90 minutes) with task linking and ambient audio.
+* Weekly completion insights.
 
-### 🔒 Local-First & Private
-* **Zero telemetry, zero ads, zero remote analytics.**
-* All data is stored in a sandboxed local SQLite database.
-* **Backup & Restore:** Full one-tap JSON export and import for seamless migrations between devices.
-* The MCP bridge and local AI are opt-in. The local AI URL permits HTTPS or loopback-only HTTP; use a trusted endpoint.
-* Daymark's JSON backup contains app data, not integration credentials.
+### 🎨 Appearance
+* Light, dark or system theme mode.
+* 10 accent palettes (Indigo, Lavender, Ocean, Sage, Rose, Graphite, Ember, Midnight, Mocha, Aurora) plus Material You **Dynamic** color on Android 12+.
+* 3 design styles (Calm Studio, Editorial Paper, Crisp Minimal) and 5 font choices (Figtree, Plus Jakarta Sans, Newsreader & Figtree, Inter Studio, System Sans), or "match design style".
+* Reorderable home dashboard sections.
+* Adaptive launcher icon with an Android 13+ themed (monochrome) version, and light/dark splash screens.
 
----
-
-## 🏗️ Architecture & Tech Stack
-
-Daymark is built following modern Android Architecture Components (MVVM) and Clean Architecture principles:
-
-```
-com.daymark.app/
-├── data/                  # Room Entities, DAOs, Database migrations, BackupManager
-├── domain/                # Business logic: RecurrenceEngine, ReminderPlanner, QuickCaptureParser
-├── notifications/         # AlarmManager adapters, BroadcastReceivers, NotificationChannels
-└── ui/                    # Jetpack Compose UI
-    ├── components/        # Reusable design system tokens, cards, and inputs
-    ├── screens/           # Home, Schedule, Tasks, Notes, Goals, Courses, Insights, Settings
-    ├── sheets/            # Modal bottom sheets for creation, editing, and search
-    ├── theme/             # Material 3 dynamic themes, colors, and typography
-    └── DaymarkViewModel.kt# Centralized reactive state management
-```
-
-* **Language:** Kotlin 2.0+
-* **UI Toolkit:** Jetpack Compose with Material Design 3 (BOM `2024.12.01`)
-* **Persistence:** AndroidX Room `2.6.1` (SQLite with Foreign Keys & Indices)
-* **Concurrency:** Kotlin Coroutines & `StateFlow`
-* **Serialization:** `kotlinx.serialization` (JSON)
-* **Desugaring:** `desugar_jdk_libs:2.1.4` (Full `java.time` API support across all Android versions)
-* **Min SDK:** Android 10 (API 29)
-* **Target SDK:** Android 15 (API 35)
+### 🔒 Private by default
+* No telemetry, ads, analytics or cloud sync.
+* Data stays in a local Room (SQLite) database.
+* One-tap JSON **backup & restore**. Backups never contain AI tokens or API keys, and Android cloud backup is disabled.
 
 ---
 
-## 🚀 Building & Running
+## 🤖 AI & agent integrations (all optional)
+
+Every AI front end uses **one shared tool registry** with 41 tools: overview and search, tasks and subtasks, reminders, events, deadlines, notes, goals, projects and courses (create, read, update, complete, delete), plus `confirm_action`, `cancel_action` and `undo_last_action`.
+
+* **Deletes and bulk series edits always need your tap.** The tool returns `CONFIRMATION_REQUIRED` and only a user tap on **Confirm** runs it. `confirm_action` and `cancel_action` are hidden from the AI model.
+* Recent deletes can be undone.
+
+| Front end | How it connects | Turn on in |
+|---|---|---|
+| **Daymark Companion** (floating assistant) | Daymark's content provider `${applicationId}.aibridge` + bearer token | Daymark → Settings → *AI assistant & companion access* → **Companion app access** |
+| **In-app assistant** ("Ask AI") | OpenAI-compatible `/v1` endpoint (HTTPS, or HTTP on this phone only) | Same section → **In-app assistant** |
+| **MCP server** (Hermes, OpenClaw, other MCP clients) | MCP Streamable HTTP on `127.0.0.1:8765/mcp` + bearer token; LAN access is a separate opt-in | Settings → *Agent integrations* → **Local MCP bridge** |
+
+Nothing starts on boot. The MCP server resumes when you open Daymark if you left it enabled.
+
+Step-by-step setup for Hermes, OpenClaw, an on-phone model (Termux + llama.cpp) and third-party apps: **[docs/connecting-agents.md](docs/connecting-agents.md)**.
+
+### 🛡️ Security switches
+
+Both apps have a **Security** section with **Strict security on by default**:
+
+| | Strict security **on** (default) | Strict security **off** (for developers) |
+|---|---|---|
+| **Daymark** (Settings → Security) | The bridge provider only answers the official Daymark Companion, signed with the same key as Daymark. | Any app holding the bearer token can connect. |
+| **Companion** (Settings → Security) | Sends its token only to the official Daymark, signed with the same key, and never follows HTTP redirects with your API key. | Can connect to any Daymark build or a third-party bridge app you name, and may follow redirects. |
+
+Always on, regardless of the switches:
+* Every connection needs the bearer token, compared in constant time.
+* The MCP server rejects requests from web pages (`Origin` check), limits request size and connections, and stays on this phone unless you allow LAN.
+* Tokens and API keys are never logged. The companion encrypts them with an Android Keystore key.
+* Hosted models must use HTTPS. Plain HTTP is only allowed to `localhost`, `127.0.0.1` or `::1`.
+* Other apps can't trigger Daymark's reminder rescheduling.
+
+> **Signing note:** with Strict security on, Daymark and the companion must be signed with the same key: both debug builds or both release builds.
+
+---
+
+## 🪟 Daymark Companion
+
+A separate app that runs a movable assistant over any app.
+
+* **Chat, bubble or edge strip.** *Minimize* collapses the chat to a draggable orb bubble or a thin edge strip (left or right). Tapping outside the chat also collapses it. Drag the bubble to the bottom to close it. An unread dot shows replies that arrived while it was minimized.
+* **Two model modes:**
+  * **API key:** any HTTPS OpenAI-compatible API (for example Gemini's OpenAI endpoint or OpenAI). Prompts, and the Daymark data the AI looks up, are sent to that provider.
+  * **Local model:** a model server on the phone (for example llama.cpp in Termux on `127.0.0.1:8080`). Nothing leaves the device. "Compact tools" sends only the core 16 tools, which suits small models.
+* **Match Daymark** (default style) mirrors Daymark's theme mode, accent, design style, font and corner radius.
+* Confirm/Cancel cards for deletes, with Undo.
+* Starter prompt chips, cancel, clear, and a collapsible tool log.
+
+**Setup**
+1. In Daymark: Settings → *AI assistant & companion access* → turn on **Companion app access** → **Copy token for companion app**.
+2. In the companion: choose a model mode, fill in the endpoint, model ID and (API mode) API key, paste the Daymark token, then **Test Daymark connection**.
+3. **Start floating assistant** and grant *Display over other apps*. You can also long-press the companion's launcher icon → *Assistant*.
+
+If Daymark is reinstalled or its data is cleared, its token changes. Copy it into the companion again.
+
+---
+
+## 🏗️ Architecture
+
+```
+com.daymark.app/                (:app)
+├── ai/                         # In-app assistant client + assistant rules
+│   └── tools/                  # Shared tool registry: Task/Schedule/Note/Planning/Overview tools,
+│                               # ToolArgs, ToolContext, pending confirmations, undo
+├── data/                       # Room entities, DAOs, migrations (schema v3), repository,
+│                               # BackupManager, AiIntegrationConfig, appearance preferences
+├── domain/                     # Pure logic: RecurrenceEngine, ReminderPlanner, QuickCaptureParser,
+│                               # CompletionInsights, focus/PomodoroRules, assistant context
+├── notifications/              # Alarms and receivers, MCP server, AI bridge content provider
+└── ui/                         # Compose UI: screens/, sheets/, components/, theme/,
+                                # DaymarkViewModel (central state), DaymarkApp (navigation)
+
+com.daymark.companion/          (:floating-ai-companion, Android Views, no Compose/Room)
+├── FloatingAssistantService    # Foreground overlay service: chat / bubble / edge strip
+├── ChatPanel, OverlayViews     # Overlay UI; OverlayGeometry holds the pure window math
+├── CompanionLlmClient          # OpenAI-compatible tool-call loop (local or hosted)
+├── DaymarkBridgeClient         # Talks to Daymark's provider (signature-checked in strict mode)
+├── CompanionPreferences        # Settings + Keystore-encrypted secrets
+└── CompanionPalette, DaymarkAppearance  # Theming, "Match Daymark"
+```
+
+* **Language:** Kotlin 2.0 · **UI:** Jetpack Compose + Material 3 (BOM `2024.12.01`) in Daymark; Android Views in the companion
+* **Persistence:** Room `2.6.1` · **Concurrency:** coroutines + `StateFlow` · **Serialization:** `kotlinx.serialization`
+* **Desugaring:** `desugar_jdk_libs:2.1.4` for `java.time`
+* **Min SDK** 29 (Android 10) · **Target SDK** 35 (Android 15) · **JDK** 17
+
+---
+
+## 🚀 Building & running
 
 ### Prerequisites
-* **Android Studio Ladybug** or newer (or command-line Android SDK)
-* **JDK 17** (e.g. Microsoft OpenJDK 17 or Eclipse Temurin 17)
-* Android SDK Platform 35 & Build-Tools `35.0.0`
+* Android Studio Ladybug or newer, or the command-line Android SDK (Platform 35, Build-Tools 35)
+* JDK 17
 
-### 1. Clone the repository
+### Clone
 ```bash
 git clone https://github.com/AkashV31/Daymark.git
 cd Daymark
 ```
 
-### 2. Build Debug APK
+### Build both debug APKs
 ```bash
-./gradlew assembleDebug
+./gradlew :app:assembleDebug :floating-ai-companion:assembleDebug     # Windows: .\gradlew.bat ...
 ```
-The output APK will be generated at:
-`app/build/outputs/apk/debug/app-debug.apk`
+Outputs: `app/build/outputs/apk/debug/app-debug.apk` and `floating-ai-companion/build/outputs/apk/debug/floating-ai-companion-debug.apk`. Install Daymark first.
 
-### 3. Run Unit Tests
+### Tests
 ```bash
-./gradlew testDebugUnitTest
+./gradlew testDebugUnitTest                                                   # JVM unit tests, both apps (what CI runs)
+./gradlew :app:testDebugUnitTest --tests "com.daymark.app.domain.RecurrenceEngineTest"   # one class
+./gradlew :app:connectedDebugAndroidTest                                      # instrumented tests, needs a device/emulator
 ```
+Connected tests reinstall the app, which wipes its data and changes the bridge token. Add `-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true` to keep the app installed afterwards, then copy the new token into the companion.
 
-### 4. Build Release APK (Optional)
-Release builds are never signed with the debug key. Create the ignored `daymark-release.jks` keystore and provide its credentials through environment variables:
+### Release builds
+Both apps are signed with the same keystore (required for Strict security). Create the git-ignored `daymark-release.jks` at the repo root and set the credentials as environment variables:
 ```bash
 keytool -genkeypair -v -storetype JKS -keystore daymark-release.jks -alias daymark -keyalg RSA -keysize 2048 -validity 10000
-# Set KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in your environment.
+# set KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD, then:
 ./gradlew assembleRelease
 ```
-Keep the keystore and credentials private; do not commit them.
+* Release builds use R8 minification and resource shrinking.
+* Daymark's release build fails without the keystore. The companion's release build produces an unsigned APK instead.
+* Never commit the keystore or its passwords.
+
+### CI
+`.github/workflows/build.yml` runs on pushes and pull requests to `main`: unit tests, debug builds, then release builds signed with a throwaway key.
 
 ---
 
 ## 📱 Permissions
 
-Daymark requests minimal permissions strictly needed for its functionality:
+**Daymark**
 
 | Permission | Purpose |
 |---|---|
-| `POST_NOTIFICATIONS` | Delivers reminder alerts on Android 13+ (API 33+) |
-| `SCHEDULE_EXACT_ALARM` | Ensures reminders trigger at the exact minute requested |
-| `RECEIVE_BOOT_COMPLETED` | Restores scheduled reminders after device restart |
-| `VIBRATE` | Haptic alert feedback when notifications arrive |
-| `FOREGROUND_SERVICE` | Keeps the user-enabled local agent bridge running in the foreground |
-| `FOREGROUND_SERVICE_SPECIAL_USE` | Declares the local agent bridge's Android 14+ foreground-service type |
-| `INTERNET` | Supports the optional MCP bridge and configured local AI endpoint |
+| `POST_NOTIFICATIONS` | Reminder notifications (Android 13+) |
+| `SCHEDULE_EXACT_ALARM` | Reminders at the exact minute |
+| `RECEIVE_BOOT_COMPLETED` | Restore reminders after a restart |
+| `VIBRATE` | Vibration with reminders |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | Keep the user-enabled MCP server running |
+| `INTERNET` | MCP server and the optional AI model endpoint |
 
-*Daymark has no cloud sync or telemetry. The MCP server is not started on boot and accepts connections only while enabled.*
+**Daymark Companion**
+
+| Permission | Purpose |
+|---|---|
+| `SYSTEM_ALERT_WINDOW` | Draw the assistant over other apps |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | Keep the user-started overlay running |
+| `POST_NOTIFICATIONS` | The overlay's ongoing notification (Open chat / Settings / Stop) |
+| `INTERNET` | Reach the configured model (hosted HTTPS or on-phone) |
+
+---
+
+## 📚 More documentation
+
+| File | Contents |
+|---|---|
+| [docs/connecting-agents.md](docs/connecting-agents.md) | Hermes, OpenClaw, on-phone models, connecting third-party apps |
+| [context.md](context.md) | Detailed repository reference for contributors |
+| [changes.md](changes.md) | Release notes |
+| [CLAUDE.md](CLAUDE.md) | Guidance for AI coding assistants working in this repo |
 
 ---
 

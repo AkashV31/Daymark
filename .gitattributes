@@ -1,0 +1,20 @@
+# Normalise text to LF in the repository; Windows checkouts still get CRLF where autocrlf is on.
+* text=auto
+
+# Scripts must keep their platform line endings.
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+
+# Binary assets
+*.ttf binary
+*.otf binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.jar binary
+*.jks binary
+*.keystore binary

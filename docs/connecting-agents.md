@@ -5,9 +5,9 @@ courses, plus confirm/undo) through three doors. All are off until you turn them
 
 | Door | Who uses it | Where to enable |
 |---|---|---|
-| MCP server (`http://127.0.0.1:8765/mcp`) | Hermes Agent, OpenClaw, any MCP client | Daymark → Settings → AI assistant & companion access → Local MCP bridge |
-| Companion bridge (content provider) | The Floating AI Companion app | Same screen → Companion app access |
-| In-app assistant | Daymark's own AI sheet | Same screen → In-app assistant |
+| MCP server (`http://127.0.0.1:8765/mcp`) | Hermes Agent, OpenClaw, any MCP client | Daymark → Settings → Agent integrations → Local MCP bridge |
+| Companion bridge (content provider) | The Floating AI Companion app | Settings → AI assistant & companion access → Companion app access (also see Settings → Security) |
+| In-app assistant | Daymark's own AI sheet | Settings → AI assistant & companion access → In-app assistant |
 
 All three use the same bearer token (Settings → "Copy token for companion app", or
 "Copy agent connection config" for MCP). Deletes and bulk edits never run straight away:
@@ -136,3 +136,12 @@ HTTP redirects with your API key. To point it at another app that exposes the sa
    token into the bearer-token field. Leave the authority blank to use Daymark without the signature check.
 
 With Strict security off, the token goes to whichever app owns that authority, so only use apps you trust.
+
+### Letting another app use Daymark's tools
+
+Daymark has its own **Strict security** switch (Daymark Settings → Security), also on by default. While
+it's on, Daymark's bridge provider (`com.daymark.app.aibridge`) only answers the official Daymark
+Companion signed with Daymark's key. To let another app call it, turn that switch off and give the app
+your bridge token (Settings → AI assistant & companion access → Copy token). The app calls the provider
+with the same `call()` protocol as above. MCP clients such as Hermes and OpenClaw aren't affected by
+this switch: they connect through the MCP server.

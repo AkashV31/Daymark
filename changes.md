@@ -1,10 +1,69 @@
-# Daymark — Release Hardening, Delete, Notifications, Brand, Motion & Themes
+# Daymark — Release Notes
+
+Newest first.
+
+---
+
+## Shared AI tools, Floating Companion, Security & New Brand (December 2026)
+
+### AI tool surface
+- **One shared tool registry, 41 tools.** `ai/tools/` replaces the old 9-tool registry. The in-app assistant, MCP server and companion all use the single `DaymarkApplication.toolRegistry`.
+  - Coverage: overview and search, tasks and subtasks, reminders, events, deadlines, notes, goals, projects, courses.
+  - Safety: `confirm_action`, `cancel_action`, `undo_last_action`.
+- **Confirm before destroying.** Deletes and FUTURE/ALL series edits return `CONFIRMATION_REQUIRED`; only a user tap confirms them (pending actions expire after 10 minutes). Recent deletes can be undone.
+- **Lenient `add_task`.** Unknown project/goal/course names no longer fail the call; the task is saved and the result carries `warnings`.
+- **`get_overview` lists what's due in the next 7 days** (`dueNext7Days`), so "what's due this week?" is answered in one call.
+
+### Floating Companion
+- **Bubble and edge strip.** *Minimize* collapses the chat to a draggable orb bubble or a thin edge strip. Tapping outside collapses the chat too, and dragging the bubble to the bottom closes it.
+  - An unread dot and a busy ring show status while minimized.
+  - The notification offers Open chat / Settings / Stop.
+- **Match Daymark style (default).** Daymark serves `daymark/appearance` (mode, palettes, fonts, radii), and the companion mirrors it so both apps look like one.
+- **Local models.** Tested with llama.cpp in Termux on the phone.
+  - "Compact tools" sends 16 core tools to local models.
+  - The system prompt is now stable (the time moved into the user message), so the server can reuse its cache and follow-up replies are much faster.
+  - Longer local timeout; Qwen `</think>` stripping; repeated identical failures stop early.
+
+### MCP & agents
+- **Ready for Hermes and OpenClaw.**
+  - Protocol `2025-06-18`/`2025-03-26` negotiation, JSON error bodies, loopback-only `Origin`.
+  - `OPTIONS` before auth, batch rejection, connection cap.
+  - The server resumes when Daymark opens if it was left enabled.
+  - Setup guide: `docs/connecting-agents.md`.
+
+### Security
+- **Security sections with Strict security on by default:**
+
+  | App | Strict security on |
+  |---|---|
+  | Daymark (Settings → Security) | Only the official companion, signed with Daymark's key, can use the bridge. |
+  | Companion | Sends its token only to the official Daymark and never follows redirects with the API key. |
+
+  Turning either switch off lets developers connect other apps (see `docs/connecting-agents.md` §5).
+- **Separate access toggles.** "Companion app access" is no longer tied to the in-app assistant toggle.
+- **Reminder rescheduling locked down.** Daymark's exported reschedule receiver now ignores everything except the system broadcasts it is registered for.
+- **Companion release builds** are signed with the Daymark keystore and minified with R8.
+
+### Brand & look
+- **New icons.**
+  - Daymark: cream background, rising half-sun, horizon and checked bookmark. Themed (monochrome) icon, light and dark splash, in-app mark and notification icon updated.
+  - Companion: gold-to-teal orb with sparkle and orbit ring, plus a bubble face and notification icon.
+- **Figtree font** added; the companion bundles Daymark's fonts.
+
+### Developer files
+- README, `context.md`, `CLAUDE.md` and `docs/connecting-agents.md` brought up to date.
+- `.gitignore` now also covers credential files, local model files (`*.gguf`) and more IDE folders.
+- New `.gitattributes` keeps line endings consistent.
+
+---
+
+## Release Hardening, Delete, Notifications, Brand, Motion & Themes
 
 This release hardens Daymark for offline-first personal organisation and the shareholder presentation. It eliminates crashes, fixes silent data-correctness bugs and concurrency races, restores full audibility to reminder notifications with an alpha-knockout status bar icon, introduces ubiquitous deletion with Undo snapshots across all records, restructures navigation with predictive BackHandler, splits theme mode and accent colors with Room migration v2 (offering 10 custom palettes with tinted surfaces and dynamic Material You), introduces a unified brand mark with evenOdd negative space, establishes a lightweight 60fps motion system, hardens release builds with R8 shrinking, and opens an on-device SLM assistant seam. Daymark has no cloud sync or telemetry; its optional agent bridge uses the local network only while explicitly enabled.
 
 ---
 
-## 1. Crashes Fixed
+### 1. Crashes Fixed
 
 - **Schedule duplicate-key crash**
   - **Files:** [`app/src/main/java/com/daymark/app/ui/screens/ScheduleScreen.kt`](app/src/main/java/com/daymark/app/ui/screens/ScheduleScreen.kt)
@@ -13,7 +72,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 2. Correctness Fixed
+### 2. Correctness Fixed
 
 - **Completion unique-index collision**
   - **Files:** [`app/src/main/java/com/daymark/app/data/DaymarkRepository.kt`](app/src/main/java/com/daymark/app/data/DaymarkRepository.kt)
@@ -46,7 +105,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 3. Notifications: Loudness, Status-Bar Icon & Bug Cluster
+### 3. Notifications: Loudness, Status-Bar Icon & Bug Cluster
 
 - **Loud reminders on Alarm audio stream**
   - **Files:** [`app/src/main/java/com/daymark/app/notifications/NotificationChannels.kt`](app/src/main/java/com/daymark/app/notifications/NotificationChannels.kt), [`app/src/main/java/com/daymark/app/notifications/ReminderReceiver.kt`](app/src/main/java/com/daymark/app/notifications/ReminderReceiver.kt), [`app/src/main/java/com/daymark/app/ui/screens/SettingsScreen.kt`](app/src/main/java/com/daymark/app/ui/screens/SettingsScreen.kt)
@@ -67,7 +126,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 4. Delete + Undo Everywhere
+### 4. Delete + Undo Everywhere
 
 - **Ubiquitous delete with reversible Undo snapshots**
   - **Files:** [`app/src/main/java/com/daymark/app/data/DaymarkDatabase.kt`](app/src/main/java/com/daymark/app/data/DaymarkDatabase.kt), [`app/src/main/java/com/daymark/app/data/DaymarkRepository.kt`](app/src/main/java/com/daymark/app/data/DaymarkRepository.kt), [`app/src/main/java/com/daymark/app/ui/DaymarkViewModel.kt`](app/src/main/java/com/daymark/app/ui/DaymarkViewModel.kt), [`app/src/main/java/com/daymark/app/ui/DaymarkApp.kt`](app/src/main/java/com/daymark/app/ui/DaymarkApp.kt), [`app/src/main/java/com/daymark/app/ui/components/DaymarkComponents.kt`](app/src/main/java/com/daymark/app/ui/components/DaymarkComponents.kt), [`app/src/main/java/com/daymark/app/ui/screens/TasksScreen.kt`](app/src/main/java/com/daymark/app/ui/screens/TasksScreen.kt), [`app/src/main/java/com/daymark/app/ui/screens/NotesScreen.kt`](app/src/main/java/com/daymark/app/ui/screens/NotesScreen.kt), [`app/src/main/java/com/daymark/app/ui/screens/MoreScreens.kt`](app/src/main/java/com/daymark/app/ui/screens/MoreScreens.kt), [`app/src/main/java/com/daymark/app/ui/sheets/CreationSheets.kt`](app/src/main/java/com/daymark/app/ui/sheets/CreationSheets.kt)
@@ -83,7 +142,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 5. Navigation & UI Restructure
+### 5. Navigation & UI Restructure
 
 - **Predictive back and hierarchical back-handling**
   - **Files:** [`app/src/main/java/com/daymark/app/ui/DaymarkApp.kt`](app/src/main/java/com/daymark/app/ui/DaymarkApp.kt), [`app/src/main/AndroidManifest.xml`](app/src/main/AndroidManifest.xml)
@@ -107,7 +166,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 6. Theme Split, Creative Palettes & Room Migration v2
+### 6. Theme Split, Creative Palettes & Room Migration v2
 
 - **Theme mode & accent color separation**
   - **Files:** [`app/src/main/java/com/daymark/app/data/Entities.kt`](app/src/main/java/com/daymark/app/data/Entities.kt), [`app/src/main/java/com/daymark/app/data/DaymarkDatabase.kt`](app/src/main/java/com/daymark/app/data/DaymarkDatabase.kt), [`app/schemas/com.daymark.app.data.DaymarkDatabase/2.json`](app/schemas/com.daymark.app.data.DaymarkDatabase/2.json), [`app/src/main/java/com/daymark/app/ui/theme/DaymarkTheme.kt`](app/src/main/java/com/daymark/app/ui/theme/DaymarkTheme.kt), [`app/src/main/java/com/daymark/app/ui/screens/SettingsScreen.kt`](app/src/main/java/com/daymark/app/ui/screens/SettingsScreen.kt)
@@ -124,7 +183,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 7. Brand: Unified Mark & Correct Renditions
+### 7. Brand: Unified Mark & Correct Renditions
 
 - **One cohesive geometry with checkmark negative space**
   - **Files:** [`app/src/main/res/drawable/ic_daymark_mark.xml`](app/src/main/res/drawable/ic_daymark_mark.xml), [`app/src/main/res/drawable/ic_launcher_foreground.xml`](app/src/main/res/drawable/ic_launcher_foreground.xml), [`app/src/main/res/drawable/ic_launcher_background.xml`](app/src/main/res/drawable/ic_launcher_background.xml), [`app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`](app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml), [`app/src/main/res/drawable/ic_stat_daymark.xml`](app/src/main/res/drawable/ic_stat_daymark.xml), [`app/src/main/java/com/daymark/app/ui/components/DaymarkComponents.kt`](app/src/main/java/com/daymark/app/ui/components/DaymarkComponents.kt)
@@ -139,7 +198,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 8. Motion: Smooth, Consistent & 60fps Lightweight
+### 8. Motion: Smooth, Consistent & 60fps Lightweight
 
 - **Lightweight animations across the app**
   - **Files:** [`app/src/main/java/com/daymark/app/ui/theme/Motion.kt`](app/src/main/java/com/daymark/app/ui/theme/Motion.kt), [`app/src/main/java/com/daymark/app/ui/DaymarkApp.kt`](app/src/main/java/com/daymark/app/ui/DaymarkApp.kt), [`app/src/main/java/com/daymark/app/ui/components/DaymarkComponents.kt`](app/src/main/java/com/daymark/app/ui/components/DaymarkComponents.kt), [`app/src/main/java/com/daymark/app/ui/screens/TasksScreen.kt`](app/src/main/java/com/daymark/app/ui/screens/TasksScreen.kt), [`app/src/main/java/com/daymark/app/ui/screens/NotesScreen.kt`](app/src/main/java/com/daymark/app/ui/screens/NotesScreen.kt), [`app/src/main/java/com/daymark/app/ui/screens/MoreScreens.kt`](app/src/main/java/com/daymark/app/ui/screens/MoreScreens.kt)
@@ -154,7 +213,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 9. Performance
+### 9. Performance
 
 - **True lazy rendering on Tasks screen**
   - **Files:** [`app/src/main/java/com/daymark/app/ui/screens/TasksScreen.kt`](app/src/main/java/com/daymark/app/ui/screens/TasksScreen.kt)
@@ -168,7 +227,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 10. Build, Release & Code Hygiene
+### 10. Build, Release & Code Hygiene
 
 - **Release Build Verification & Hardened Proguard Rules**
   - **Files:** [`app/build.gradle.kts`](app/build.gradle.kts), [`app/proguard-rules.pro`](app/proguard-rules.pro), [`.github/workflows/build.yml`](.github/workflows/build.yml)
@@ -185,7 +244,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 11. On-Device Assistant Seam (SLM / Hermes / "digi paws")
+### 11. On-Device Assistant Seam (SLM / Hermes / "digi paws")
 
 - **Structure & Interface**
   - **Files:** [`app/src/main/java/com/daymark/app/domain/assistant/AssistantContext.kt`](app/src/main/java/com/daymark/app/domain/assistant/AssistantContext.kt), [`app/src/main/java/com/daymark/app/domain/assistant/AssistantProvider.kt`](app/src/main/java/com/daymark/app/domain/assistant/AssistantProvider.kt), [`app/src/main/java/com/daymark/app/DaymarkApplication.kt`](app/src/main/java/com/daymark/app/DaymarkApplication.kt), [`app/src/main/java/com/daymark/app/data/Entities.kt`](app/src/main/java/com/daymark/app/data/Entities.kt)
@@ -199,7 +258,7 @@ This release hardens Daymark for offline-first personal organisation and the sha
 
 ---
 
-## 12. Local-First Privacy
+### 12. Local-First Privacy
 
 - **No Cloud Sync, Analytics, or Telemetry**
   - Relevant manifest permissions include:

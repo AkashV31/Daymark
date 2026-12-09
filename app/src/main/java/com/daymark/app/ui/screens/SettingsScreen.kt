@@ -550,6 +550,8 @@ private fun SettingsContent(
 
         AgentBridgeSettings()
 
+        SecuritySettings()
+
         SectionHeading("Home dashboard")
         SoftCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 15.dp, vertical = 7.dp)) {
@@ -601,6 +603,45 @@ private fun SettingsContent(
             }
         }
         Text("DAYMARK · Offline by design · Version ${BuildConfig.VERSION_NAME}", modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SecuritySettings() {
+    val context = LocalContext.current
+    val config by AiIntegrationConfigStore.observe(context).collectAsState()
+    SectionHeading("Security")
+    SoftCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Strict security", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Only the official Daymark Companion, signed with the same key as Daymark, can use Companion app access.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = config.strictBridgeSecurity,
+                    onCheckedChange = { strict ->
+                        AiIntegrationConfigStore.update(context) { it.copy(strictBridgeSecurity = strict) }
+                    }
+                )
+            }
+            if (!config.strictBridgeSecurity) {
+                Text(
+                    "Strict security is off. Any app that has your bridge token can read and change your planner through Companion app access. Only share the token with apps you trust, and regenerate it if one leaks.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Text(
+                "Always on: every connection needs the bearer token; the MCP server rejects web pages and stays on this phone unless you allow LAN; deletes need your tap to confirm; tokens are never included in backups; other apps can't trigger reminder rescheduling.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

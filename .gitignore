@@ -1,9 +1,11 @@
 # Built application & binary outputs
 *.apk
 *.aab
+*.apks
 *.ap_
 *.dex
 *.class
+output-metadata.json
 
 # Gradle, Kotlin & Android build caches
 bin/
@@ -15,30 +17,54 @@ build/
 .kotlin/
 .android/
 .cxx/
+.externalNativeBuild/
 buildOutput/
 captures/
 *.hprof
 *.log
+lint-results*.html
+lint-results*.xml
+lint-baseline.xml.bak
 
 # Local environment & signing credentials (NEVER commit)
 local.properties
+keystore.properties
+signing.properties
 *.jks
 *.keystore
+*.p12
+*.pem
+*.der
 daymark-release.jks
+.env
+.env.*
 *.env
 local.env
 secrets.*
+google-services.json
 
-# IDEs & AI agent local state
+# Local model files (GGUF and friends are gigabytes; keep them out of the repo)
+*.gguf
+*.safetensors
+*.bin
+models/
+
+# IDEs, editors & AI agent local state
 *.iml
 .idea/
-.claude/
+.vscode/
+.fleet/
 .navigation/
+.claude/
+*.swp
+*~
 
 # Local media / scratch assets
 yt-short/
 *.mp4
 *.mov
+scratch/
+tmp/
 
 # OS files
 .DS_Store
