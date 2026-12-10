@@ -1,6 +1,18 @@
 package com.daymark.app.ui.screens
 
 import com.daymark.app.DaymarkApplication
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -115,6 +127,16 @@ private val modeOptions = listOf(
     ModeOption("SYSTEM", "System")
 )
 
+/** Settings is a short menu; each entry opens one focused page. */
+private enum class SettingsPage(val title: String, val subtitle: String, val icon: ImageVector) {
+    GENERAL("General", "Your name, clock format and home screen", Icons.Rounded.Tune),
+    APPEARANCE("Appearance", "Style, font, light or dark, accent colour", Icons.Rounded.Palette),
+    NOTIFICATIONS("Notifications & sounds", "Reminder permissions, alarms and tones", Icons.Rounded.NotificationsActive),
+    AI("AI & connected apps", "In-app assistant, companion app and MCP agents", Icons.Rounded.AutoAwesome),
+    SECURITY("Security", "Which apps may use Daymark's tools", Icons.Rounded.Lock),
+    DATA("Backup & data", "Export, import or reset your planner", Icons.Rounded.Backup)
+}
+
 @Composable
 fun SettingsScreen(
     preferences: UserPreferencesEntity,
@@ -147,9 +169,36 @@ fun SettingsScreen(
     var showNotificationRationale by rememberSaveable { mutableStateOf(false) }
     var showResetConfirmation by rememberSaveable { mutableStateOf(false) }
 
+    var pageName by rememberSaveable { mutableStateOf<String?>(null) }
+    val page = pageName?.let { name -> SettingsPage.entries.firstOrNull { it.name == name } }
+    BackHandler(enabled = page != null) { pageName = null }
+
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Settings", "Make Daymark feel like yours", onBack = onBack)
+        if (page == null) {
+            ScreenHeader("Settings", "Make Daymark feel like yours", onBack = onBack)
+        } else {
+            ScreenHeader(page.title, page.subtitle, onBack = { pageName = null })
+        }
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                val forward = targetState != null
+                (fadeIn(Motion.standardTween(200)) + slideInHorizontally(Motion.standardTween(220)) { if (forward) it / 8 else -it / 8 }) togetherWith
+                    (fadeOut(Motion.fastTween(120)) + slideOutHorizontally(Motion.fastTween(160)) { if (forward) -it / 8 else it / 8 })
+            },
+            label = "SettingsPage"
+        ) { shown ->
+        if (shown == null) {
+            SettingsMenu(
+                preferences = preferences,
+                appearance = appearance,
+                notificationsEnabled = notificationsEnabled,
+                onOpen = { pageName = it.name }
+            )
+            return@AnimatedContent
+        }
         SettingsContent(
+            page = shown,
             preferences = preferences,
             appearance = appearance,
             dashboard = dashboard,
@@ -177,6 +226,7 @@ fun SettingsScreen(
             onImportBackup = onImportBackup,
             onReset = { showResetConfirmation = true }
         )
+        }
     }
 
     if (showNotificationRationale) {
@@ -207,7 +257,77 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsMenu(
+    preferences: UserPreferencesEntity,
+    appearance: AppearancePreferences,
+    notificationsEnabled: Boolean,
+    onOpen: (SettingsPage) -> Unit
+) {
+    val context = LocalContext.current
+    val aiConfig by AiIntegrationConfigStore.observe(context).collectAsState()
+    val mode = modeOptions.firstOrNull { it.id == preferences.themeKey }?.title ?: "System"
+    fun summary(page: SettingsPage): String = when (page) {
+        SettingsPage.GENERAL -> listOfNotNull(
+            preferences.displayName.takeIf { it.isNotBlank() },
+            if (preferences.use24HourClock) "24-hour clock" else "12-hour clock"
+        ).joinToString(" · ")
+        SettingsPage.APPEARANCE -> "${appearance.designStyle.title} · $mode"
+        SettingsPage.NOTIFICATIONS -> if (notificationsEnabled) "Reminders on" else "Reminders are off"
+        SettingsPage.AI -> listOfNotNull(
+            "Companion on".takeIf { aiConfig.companionAccessEnabled },
+            "MCP on".takeIf { aiConfig.mcpEnabled }
+        ).joinToString(" · ").ifEmpty { "All off" }
+        SettingsPage.SECURITY -> if (aiConfig.strictBridgeSecurity) "Strict security on" else "Strict security off"
+        SettingsPage.DATA -> page.subtitle
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp).padding(bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        SettingsPage.entries.forEach { page ->
+            val needsAttention = (page == SettingsPage.NOTIFICATIONS && !notificationsEnabled) ||
+                (page == SettingsPage.SECURITY && !aiConfig.strictBridgeSecurity)
+            SoftCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpen(page) }) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.11f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(page.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(page.title, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            summary(page),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (needsAttention) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Text(
+            "DAYMARK · Offline by design · Version ${BuildConfig.VERSION_NAME}",
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
 private fun SettingsContent(
+    page: SettingsPage,
     preferences: UserPreferencesEntity,
     appearance: AppearancePreferences,
     dashboard: List<DashboardConfigurationEntity>,
@@ -243,7 +363,8 @@ private fun SettingsContent(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp).padding(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        SectionHeading("Design & Appearance")
+        when (page) {
+        SettingsPage.APPEARANCE -> {
         SoftCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -442,37 +563,11 @@ private fun SettingsContent(
                     }
                 }
 
-                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("24-hour clock", style = MaterialTheme.typography.bodyLarge)
-                        Text("Format times in 24-hour format (e.g. 14:30 instead of 2:30 PM)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(
-                        checked = preferences.use24HourClock,
-                        onCheckedChange = onToggle24HourClock
-                    )
-                }
-
-                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                OutlinedTextField(
-                    value = displayName,
-                    onValueChange = onDisplayNameChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Name for your greeting") },
-                    placeholder = { Text("Optional") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(15.dp)
-                )
-                TextButton(onClick = onSaveName, modifier = Modifier.align(Alignment.End)) { Text("Save name") }
             }
         }
 
-        SectionHeading("Notifications")
+        }
+        SettingsPage.NOTIFICATIONS -> {
         SoftCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -548,11 +643,40 @@ private fun SettingsContent(
             }
         }
 
-        AgentBridgeSettings()
-
-        SecuritySettings()
-
-        SectionHeading("Home dashboard")
+        }
+        SettingsPage.AI -> AgentBridgeSettings()
+        SettingsPage.SECURITY -> SecuritySettings()
+        SettingsPage.GENERAL -> {
+        SoftCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = onDisplayNameChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Name for your greeting") },
+                    placeholder = { Text("Optional") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp)
+                )
+                TextButton(
+                    onClick = onSaveName,
+                    enabled = displayName.trim() != preferences.displayName,
+                    modifier = Modifier.align(Alignment.End)
+                ) { Text("Save name") }
+                HorizontalDivider(Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("24-hour clock", style = MaterialTheme.typography.titleSmall)
+                        Text("Show 14:30 instead of 2:30 PM", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = preferences.use24HourClock, onCheckedChange = onToggle24HourClock)
+                }
+            }
+        }
+        SectionHeading("Home screen")
         SoftCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 15.dp, vertical = 7.dp)) {
                 Text("Show and order the sections you use.", modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -571,7 +695,8 @@ private fun SettingsContent(
             }
         }
 
-        SectionHeading("Backup & restore")
+        }
+        SettingsPage.DATA -> {
         SoftCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -590,7 +715,7 @@ private fun SettingsContent(
             }
         }
 
-        SectionHeading("Data")
+        SectionHeading("Danger zone")
         SoftCard(modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Restore, contentDescription = null, tint = MaterialTheme.colorScheme.error)
@@ -602,7 +727,8 @@ private fun SettingsContent(
                 TextButton(onClick = onReset) { Text("Reset", color = MaterialTheme.colorScheme.error) }
             }
         }
-        Text("DAYMARK · Offline by design · Version ${BuildConfig.VERSION_NAME}", modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        }
     }
 }
 
@@ -610,7 +736,6 @@ private fun SettingsContent(
 private fun SecuritySettings() {
     val context = LocalContext.current
     val config by AiIntegrationConfigStore.observe(context).collectAsState()
-    SectionHeading("Security")
     SoftCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -673,14 +798,196 @@ private fun AgentBridgeSettings() {
         else -> "Enabled — waiting for the MCP server to start."
     }
 
-    SectionHeading("Agent integrations")
+    SectionHeading("Companion app")
     SoftCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Local MCP bridge", style = MaterialTheme.typography.titleMedium)
+                    Text("Companion app access", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Connect Hermes, OpenClaw, or another MCP client to Daymark.",
+                        "Lets the Daymark floating companion read and change your planner. Deletes always need your tap to confirm.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = config.companionAccessEnabled,
+                    onCheckedChange = { enabled ->
+                        AiIntegrationConfigStore.update(context) { it.copy(companionAccessEnabled = enabled) }
+                    }
+                )
+            }
+            if (config.companionAccessEnabled) {
+                Button(
+                    onClick = { copySensitive(context, "Daymark access token", token, "Token copied. Paste it into the companion app.") },
+                    enabled = token.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Copy token for companion app") }
+                Text(
+                    "Then open the companion, paste it under Connect Daymark and tap Test.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
+    SectionHeading("In-app assistant")
+    SoftCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Ask AI inside Daymark", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Uses an OpenAI-compatible model. A hosted API may receive your prompts and planner data.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = config.localLlmEnabled,
+                    onCheckedChange = { enabled ->
+                        AiIntegrationConfigStore.update(context) { it.copy(localLlmEnabled = enabled) }
+                    }
+                )
+            }
+            if (config.localLlmEnabled) {
+                OutlinedTextField(
+                    value = llmBaseUrl,
+                    onValueChange = { llmBaseUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Model base URL") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp)
+                )
+                OutlinedTextField(
+                    value = llmModelName,
+                    onValueChange = { llmModelName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Model ID") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (!AiIntegrationConfigStore.isAllowedLlmBaseUrl(llmBaseUrl)) {
+                            connectionMessage = "Use HTTPS or a loopback HTTP URL for the local server."
+                        } else if (llmModelName.isBlank()) {
+                            connectionMessage = "Enter the model ID exposed by the local server."
+                        } else {
+                            testingConnection = true
+                            connectionMessage = ""
+                            scope.launch {
+                                connectionMessage = try {
+                                    val targetModel = llmModelName.trim()
+                                    val modelIds = withContext(Dispatchers.IO) { fetchLlmModelIds(llmBaseUrl.trim()) }
+                                    val matched = modelIds.any { it == targetModel || it == "models/$targetModel" }
+                                    if (matched) {
+                                        "Connected. Model '$targetModel' is available."
+                                    } else {
+                                        val preview = when {
+                                            modelIds.isEmpty() -> "none"
+                                            modelIds.size <= 8 -> modelIds.joinToString()
+                                            else -> "${modelIds.take(8).joinToString()} (+${modelIds.size - 8} more)"
+                                        }
+                                        "Connected, but model '$targetModel' was not listed. Available models: $preview."
+                                    }
+                                } catch (_: SocketTimeoutException) {
+                                    "Connection timed out. Check that the model server is running."
+                                } catch (error: IOException) {
+                                    error.message ?: "Could not reach the local LLM server."
+                                } catch (_: JSONException) {
+                                    "The server returned an invalid /models response."
+                                } catch (error: Exception) {
+                                    error.message ?: "Could not test the local LLM connection."
+                                }
+                                testingConnection = false
+                            }
+                        }
+                    },
+                    enabled = !testingConnection,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    if (testingConnection) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.size(8.dp))
+                    }
+                    Text(if (testingConnection) "Testing…" else "Test")
+                }
+                Button(
+                    onClick = {
+                        if (!AiIntegrationConfigStore.isAllowedLlmBaseUrl(llmBaseUrl)) {
+                            connectionMessage = "Use HTTPS or an HTTP URL pointing to localhost, 127.0.0.1, or ::1."
+                        } else if (llmModelName.isBlank()) {
+                            connectionMessage = "Enter the model ID exposed by the local server."
+                        } else {
+                            try {
+                                AiIntegrationConfigStore.update(context) {
+                                    it.copy(llmBaseUrl = llmBaseUrl.trim(), llmModelName = llmModelName.trim())
+                                }
+                                statusMessage = ""
+                                connectionMessage = "LLM settings saved."
+                            } catch (error: Exception) {
+                                connectionMessage = error.message ?: "Could not save the local LLM settings."
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Save")
+                }
+                }
+                if (connectionMessage.isNotBlank()) {
+                    StatusLine(connectionMessage)
+                }
+            }
+        }
+    }
+
+    if (config.mcpEnabled || config.localLlmEnabled || config.companionAccessEnabled) {
+        SectionHeading("Access token")
+        SoftCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "One secret token protects every connection. Anyone with it can use Daymark's tools, so keep it private.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = if (showToken) token else if (token.isEmpty()) "Generated when an integration is enabled" else "************************",
+                    onValueChange = {},
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Bearer token") },
+                    readOnly = true,
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp)
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { showToken = !showToken }, modifier = Modifier.weight(1f)) {
+                        Text(if (showToken) "Hide token" else "Reveal token")
+                    }
+                    OutlinedButton(
+                        onClick = { showRegenerateConfirmation = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Regenerate") }
+                }
+            }
+        }
+    }
+
+    SectionHeading("MCP agents · advanced")
+    SoftCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Local MCP server", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "For Hermes, OpenClaw or another MCP client.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -706,272 +1013,103 @@ private fun AgentBridgeSettings() {
                     }
                 })
             }
-            Text(
-                "The server binds to this phone only by default. Allow LAN access only on a trusted network.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Allow local network (LAN) access", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "When off, only apps on this phone can connect.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = config.mcpAllowLan,
-                    enabled = config.mcpEnabled,
-                    onCheckedChange = { allowLan ->
-                        AiIntegrationConfigStore.update(context) { it.copy(mcpAllowLan = allowLan) }
-                        statusMessage = ""
-                    }
-                )
-            }
-            if (config.mcpEnabled && config.mcpAllowLan) {
-                Text(
-                    "LAN mode uses plain HTTP: anyone on this network who can see the traffic can read the bearer token. Use it only on a network you trust, or keep it off and connect over USB/adb forwarding.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            OutlinedTextField(
-                value = portText,
-                onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("MCP port") },
-                singleLine = true,
-                shape = RoundedCornerShape(15.dp)
-            )
-            OutlinedButton(
-                onClick = {
-                    val port = portText.toIntOrNull()
-                    if (port == null || port !in 1..65535) {
-                        statusMessage = "Enter a port between 1 and 65535."
-                    } else {
-                        AiIntegrationConfigStore.update(context) { it.copy(mcpPort = port) }
-                        statusMessage = ""
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Apply port")
-            }
-
-            Text(
-                "Server status: $serverStatusText",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (serverStatus.state == McpServerState.BIND_ERROR) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (config.mcpEnabled && serverStatus.state != McpServerState.RUNNING) {
-                OutlinedButton(
-                    onClick = {
-                        try {
-                            ContextCompat.startForegroundService(
-                                context,
-                                Intent(context, McpBridgeService::class.java).apply {
-                                    action = McpBridgeService.ACTION_RESTART
-                                }
-                            )
-                            statusMessage = ""
-                        } catch (error: Exception) {
-                            statusMessage = error.message ?: "Could not start the MCP server."
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(if (serverStatus.state == McpServerState.BIND_ERROR) "Retry server" else "Start server")
-                }
-            }
-            if (config.mcpEnabled || config.localLlmEnabled || config.companionAccessEnabled) {
-                OutlinedTextField(
-                    value = if (showToken) token else if (token.isEmpty()) "Generated when an integration is enabled" else "************************",
-                    onValueChange = {},
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Bearer token") },
-                    readOnly = true,
-                    singleLine = true,
-                    shape = RoundedCornerShape(15.dp)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TextButton(onClick = { showToken = !showToken }, modifier = Modifier.weight(1f)) {
-                        Text(if (showToken) "Hide token" else "Reveal token")
-                    }
-                    OutlinedButton(
-                        onClick = { showRegenerateConfirmation = true },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Regenerate")
-                    }
-                }
-                OutlinedButton(
-                    onClick = {
-                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(sensitiveClip("Daymark access token", token))
-                        android.widget.Toast.makeText(
-                            context,
-                            "Token copied. Paste it into the companion app.",
-                            android.widget.Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Copy token for companion app")
-                }
-            }
             if (config.mcpEnabled) {
-                Text("Endpoint: http://$endpointHost:${config.mcpPort}/mcp", style = MaterialTheme.typography.bodySmall)
                 Text(
-                    "${toolCount} tools: read and edit tasks, events, deadlines, notes, goals, projects and courses. Deletes return CONFIRMATION_REQUIRED and only run after confirm_action; your agent should ask you first.",
+                    "The server binds to this phone only by default. Allow LAN access only on a trusted network.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedButton(onClick = {
-                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val endpoint = "http://$endpointHost:${config.mcpPort}/mcp"
-                    val config = """{"mcpServers":{"daymark":{"url":"$endpoint","headers":{"Authorization":"Bearer $token"}}}}"""
-                    clipboard.setPrimaryClip(sensitiveClip("Daymark MCP config", config))
-                }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Copy agent connection config") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Allow local network (LAN) access", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "When off, only apps on this phone can connect.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = config.mcpAllowLan,
+                        enabled = config.mcpEnabled,
+                        onCheckedChange = { allowLan ->
+                            AiIntegrationConfigStore.update(context) { it.copy(mcpAllowLan = allowLan) }
+                            statusMessage = ""
+                        }
+                    )
+                }
+                if (config.mcpEnabled && config.mcpAllowLan) {
+                    Text(
+                        "LAN mode uses plain HTTP: anyone on this network who can see the traffic can read the bearer token. Use it only on a network you trust, or keep it off and connect over USB/adb forwarding.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                OutlinedTextField(
+                    value = portText,
+                    onValueChange = { portText = it.filter(Char::isDigit).take(5) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("MCP port") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp)
+                )
+                OutlinedButton(
+                    onClick = {
+                        val port = portText.toIntOrNull()
+                        if (port == null || port !in 1..65535) {
+                            statusMessage = "Enter a port between 1 and 65535."
+                        } else {
+                            AiIntegrationConfigStore.update(context) { it.copy(mcpPort = port) }
+                            statusMessage = ""
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Apply port")
+                }
+
+                Text(
+                    "Server status: $serverStatusText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (serverStatus.state == McpServerState.BIND_ERROR) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (config.mcpEnabled && serverStatus.state != McpServerState.RUNNING) {
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                ContextCompat.startForegroundService(
+                                    context,
+                                    Intent(context, McpBridgeService::class.java).apply {
+                                        action = McpBridgeService.ACTION_RESTART
+                                    }
+                                )
+                                statusMessage = ""
+                            } catch (error: Exception) {
+                                statusMessage = error.message ?: "Could not start the MCP server."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(if (serverStatus.state == McpServerState.BIND_ERROR) "Retry server" else "Start server")
+                    }
+                }
+                Text("Endpoint: http://$endpointHost:${config.mcpPort}/mcp", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "${toolCount} tools: read and edit tasks, events, deadlines, notes, goals, projects and courses. Deletes return CONFIRMATION_REQUIRED and only run after confirm_action; your agent should ask you first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(onClick = {
+                        val endpoint = "http://$endpointHost:${config.mcpPort}/mcp"
+                        val agentConfig = """{"mcpServers":{"daymark":{"url":"$endpoint","headers":{"Authorization":"Bearer $token"}}}}"""
+                        copySensitive(context, "Daymark MCP config", agentConfig, "Agent config copied.")
+                    }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Copy agent connection config") }
             }
             if (statusMessage.isNotBlank()) {
                 Text(statusMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-        }
-    }
-
-    SectionHeading("AI assistant & companion access")
-    SoftCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Companion app access", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Lets the Daymark floating companion read and change your planner using the token below. Deletes always need your tap to confirm.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = config.companionAccessEnabled,
-                    onCheckedChange = { enabled ->
-                        AiIntegrationConfigStore.update(context) { it.copy(companionAccessEnabled = enabled) }
-                    }
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("In-app assistant", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Shows Ask AI inside Daymark, using the model below. A hosted API may receive your prompts and planner data.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = config.localLlmEnabled,
-                    onCheckedChange = { enabled ->
-                        AiIntegrationConfigStore.update(context) { it.copy(localLlmEnabled = enabled) }
-                    }
-                )
-            }
-            OutlinedTextField(
-                value = llmBaseUrl,
-                onValueChange = { llmBaseUrl = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Local model base URL") },
-                singleLine = true,
-                shape = RoundedCornerShape(15.dp)
-            )
-            OutlinedTextField(
-                value = llmModelName,
-                onValueChange = { llmModelName = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Model ID") },
-                singleLine = true,
-                shape = RoundedCornerShape(15.dp)
-            )
-            Button(
-                onClick = {
-                    if (!AiIntegrationConfigStore.isAllowedLlmBaseUrl(llmBaseUrl)) {
-                        connectionMessage = "Use HTTPS or an HTTP URL pointing to localhost, 127.0.0.1, or ::1."
-                    } else if (llmModelName.isBlank()) {
-                        connectionMessage = "Enter the model ID exposed by the local server."
-                    } else {
-                        try {
-                            AiIntegrationConfigStore.update(context) {
-                                it.copy(llmBaseUrl = llmBaseUrl.trim(), llmModelName = llmModelName.trim())
-                            }
-                            statusMessage = ""
-                            connectionMessage = "LLM settings saved."
-                        } catch (error: Exception) {
-                            connectionMessage = error.message ?: "Could not save the local LLM settings."
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Save LLM settings")
-            }
-            OutlinedButton(
-                onClick = {
-                    if (!AiIntegrationConfigStore.isAllowedLlmBaseUrl(llmBaseUrl)) {
-                        connectionMessage = "Use HTTPS or a loopback HTTP URL for the local server."
-                    } else if (llmModelName.isBlank()) {
-                        connectionMessage = "Enter the model ID exposed by the local server."
-                    } else {
-                        testingConnection = true
-                        connectionMessage = ""
-                        scope.launch {
-                            connectionMessage = try {
-                                val targetModel = llmModelName.trim()
-                                val modelIds = withContext(Dispatchers.IO) { fetchLlmModelIds(llmBaseUrl.trim()) }
-                                val matched = modelIds.any { it == targetModel || it == "models/$targetModel" }
-                                if (matched) {
-                                    "Connected. Model '$targetModel' is available."
-                                } else {
-                                    val preview = when {
-                                        modelIds.isEmpty() -> "none"
-                                        modelIds.size <= 8 -> modelIds.joinToString()
-                                        else -> "${modelIds.take(8).joinToString()} (+${modelIds.size - 8} more)"
-                                    }
-                                    "Connected, but model '$targetModel' was not listed. Available models: $preview."
-                                }
-                            } catch (_: SocketTimeoutException) {
-                                "Connection timed out. Check that the model server is running."
-                            } catch (error: IOException) {
-                                error.message ?: "Could not reach the local LLM server."
-                            } catch (_: JSONException) {
-                                "The server returned an invalid /models response."
-                            } catch (error: Exception) {
-                                error.message ?: "Could not test the local LLM connection."
-                            }
-                            testingConnection = false
-                        }
-                    }
-                },
-                enabled = !testingConnection,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                if (testingConnection) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.size(8.dp))
-                }
-                Text(if (testingConnection) "Testing connection" else "Test connection")
-            }
-            if (connectionMessage.isNotBlank()) {
-                Text(connectionMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -980,7 +1118,7 @@ private fun AgentBridgeSettings() {
         AlertDialog(
             onDismissRequest = { showRegenerateConfirmation = false },
             title = { Text("Regenerate integration token?") },
-            text = { Text("MCP clients and the local AI bridge using the current token will immediately lose access.") },
+            text = { Text("The companion app and any MCP agents using the current token lose access until you give them the new one.") },
             confirmButton = {
                 TextButton(onClick = {
                     AiIntegrationConfigStore.regenerateToken(context)
@@ -1176,6 +1314,34 @@ private fun widgetLabel(key: String): String = when (key) {
 }
 
 /** Marks the clip sensitive so Android 13+ hides it from the clipboard preview and keyboard suggestions. */
+/**
+ * Copies a secret to the clipboard, marked sensitive so Android hides its preview.
+ * Android 13+ already confirms copies on screen, so a toast is only shown on older versions.
+ */
+private fun copySensitive(context: android.content.Context, label: String, text: String, confirmation: String) {
+    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(sensitiveClip(label, text))
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+        android.widget.Toast.makeText(context, confirmation, android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** A one-line result under a Test button: green when it worked, red when it didn't. */
+@Composable
+private fun StatusLine(message: String) {
+    val ok = message.startsWith("Connected") || message.endsWith("saved.")
+    val partial = message.startsWith("Connected, but")
+    val color = when {
+        partial -> MaterialTheme.colorScheme.tertiary
+        ok -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.error
+    }
+    Row(verticalAlignment = Alignment.Top) {
+        Text(if (ok && !partial) "✓" else "!", color = color, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 8.dp))
+        Text(message, style = MaterialTheme.typography.bodySmall, color = color)
+    }
+}
+
 private fun sensitiveClip(label: String, text: String): ClipData =
     ClipData.newPlainText(label, text).apply {
         description.extras = android.os.PersistableBundle().apply {

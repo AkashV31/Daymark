@@ -2,25 +2,19 @@
     <string name="shortcut_assistant_short">Assistant</string>
     <string name="shortcut_assistant_long">Start floating assistant</string>
     <string name="companion_title">Daymark Companion</string>
-    <string name="companion_intro">A shortcut launches a movable assistant above your other apps. Daymark remains the source of truth for your tasks and reminders.</string>
-    <string name="model_section">Model</string>
-    <string name="model_local">Local model</string>
-    <string name="model_api_key">API key</string>
+    <string name="companion_intro">An assistant that floats above your other apps and manages your Daymark planner. Set it up in two steps, then tap Start.</string>
+    <string name="model_section">AI model</string>
     <string name="model_url_hint">OpenAI-compatible base URL</string>
     <string name="model_id_hint">Model ID</string>
     <string name="api_key_description">API key (stored encrypted on this device)</string>
     <string name="api_key_hint">API key</string>
     <string name="hosted_api_privacy">Hosted API mode sends your prompts and any included Daymark data to the endpoint you configure. Local mode keeps model requests on this device.</string>
     <string name="connect_daymark_section">Connect Daymark</string>
-    <string name="connect_daymark_instructions">In Daymark Settings, turn on Companion app access, reveal the bearer token, then copy and paste it here.</string>
+    <string name="connect_daymark_instructions">In Daymark, open Settings → AI &amp; connected apps, turn on Companion app access and tap Copy token. Paste it here.</string>
     <string name="daymark_token_hint">Daymark bearer token</string>
-    <string name="save_settings">Save settings</string>
-    <string name="test_model_connection">Test model connection</string>
-    <string name="test_daymark_connection">Test Daymark connection</string>
     <string name="start_floating_assistant">Start floating assistant</string>
     <string name="stop_floating_assistant">Stop floating assistant</string>
     <string name="shortcut_help">Long-press the Daymark Companion icon and choose “Assistant” to launch the overlay from your launcher.</string>
-    <string name="settings_saved">Settings saved securely.</string>
     <string name="local_url_must_be_loopback">Local mode must use a loopback URL: localhost, 127.0.0.1, or ::1.</string>
     <string name="api_url_must_be_https_or_loopback">API mode requires HTTPS, or HTTP on a loopback address.</string>
     <string name="model_id_required">Enter the model ID exposed by your model server.</string>
@@ -28,7 +22,6 @@
     <string name="daymark_token_required">Enter the bearer token copied from Daymark Settings.</string>
     <string name="model_connection_testing">Testing model connection&#8230;</string>
     <string name="daymark_connection_testing">Checking Daymark access&#8230;</string>
-    <string name="floating_assistant_stopped">Floating assistant stopped.</string>
     <string name="overlay_permission_required">Allow display over other apps, then return to start the assistant.</string>
     <string name="assistant_title">Daymark AI</string>
     <string name="clear">Clear</string>
@@ -64,8 +57,8 @@
     <string name="notification_title">Daymark Companion is active</string>
     <string name="notification_description">Tap to open settings or stop the floating assistant.</string>
     <plurals name="daymark_tools_connected">
-        <item quantity="one">Connected. Daymark provides %1$d tool: %2$s.</item>
-        <item quantity="other">Connected. Daymark provides %1$d tools: %2$s.</item>
+        <item quantity="one">Connected to Daymark · %1$d tool ready.</item>
+        <item quantity="other">Connected to Daymark · %1$d tools ready.</item>
     </plurals>
     <string name="stop">Stop</string>
     <string name="minimize">Minimize</string>
@@ -96,4 +89,23 @@
     <string name="custom_authority_label">Connect to another app (provider authority)</string>
     <string name="custom_authority_hint">e.g. com.example.app.aibridge (blank = Daymark)</string>
     <string name="custom_authority_invalid">The provider authority should look like com.example.app.aibridge.</string>
+    <string name="test_connection">Test</string>
+    <string name="testing_connection">Testing…</string>
+    <string name="open_floating_assistant">Open floating assistant</string>
+    <string name="overlay_reassurance">Uses “Display over other apps” only to draw the bubble. It can’t see your screen, messages or notifications.</string>
+    <string name="notification_controls_title">Notification controls</string>
+    <string name="notification_controls_on">On · Open chat and Stop from your notification shade. Tap to change.</string>
+    <string name="notification_controls_off">Off · Optional. The bubble works without it. Tap to turn on.</string>
+    <string name="floating_bubble_section">Floating bubble</string>
+    <string name="new_chat">New chat</string>
+    <string name="close_assistant">Close assistant</string>
+    <string name="provider_gemini">Gemini</string>
+    <string name="provider_other">Other API</string>
+    <string name="provider_local">On this phone</string>
+    <string name="gemini_key_help">Get a free key at aistudio.google.com/apikey and paste it below.</string>
+    <string name="other_api_help">Any OpenAI-compatible API, such as OpenAI or OpenRouter.</string>
+    <string name="ready_section">Ready to go</string>
+    <string name="edit_setup">Edit setup</string>
+    <string name="advanced_section">Advanced</string>
+    <string name="ready_model_line">Model · %1$s (%2$s)</string>
 </resources>

@@ -38,6 +38,9 @@ data class CompanionConfig(
         const val DEFAULT_LOCAL_URL = "http://127.0.0.1:8080/v1"
         const val DEFAULT_LOCAL_MODEL = "Qwen3-4B-Instruct-2507"
         const val DEFAULT_API_URL = "https://api.openai.com/v1"
+        /** Google's OpenAI-compatible Gemini endpoint, offered as the one-tap "Gemini" choice. */
+        const val GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+        const val DEFAULT_GEMINI_MODEL = "gemini-3-flash-preview"
     }
 }
 
@@ -51,6 +54,10 @@ object CompanionPreferences {
     private const val KEY_COMPACT_LOCAL_TOOLS = "compact_local_tools"
     private const val KEY_STRICT_SECURITY = "strict_security"
     private const val KEY_CUSTOM_AUTHORITY = "custom_provider_authority"
+
+    /** False on a fresh install, before anything has been saved. */
+    fun hasSaved(context: Context): Boolean =
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).contains(KEY_MODE)
 
     fun read(context: Context): CompanionConfig {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)

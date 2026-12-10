@@ -62,7 +62,7 @@ import com.daymark.app.ui.formatTime
 import com.daymark.app.ui.greetingForHour
 import com.daymark.app.ui.remainingLabel
 import com.daymark.app.ui.components.DaymarkMark
-import com.daymark.app.ui.components.EmptyState
+import androidx.compose.foundation.layout.width
 import com.daymark.app.ui.components.HeaderIconAction
 import com.daymark.app.ui.components.ProgressRing
 import com.daymark.app.ui.components.SectionHeading
@@ -324,7 +324,18 @@ fun HomeScreen(
                         SectionHeading("Today’s tasks", "See all", onOpenTasks)
                         if (todayOpen.isEmpty() && completedToday.isEmpty()) {
                             SoftCard(modifier = Modifier.fillMaxWidth()) {
-                                EmptyState("Your day is clear.", "Add a task when something needs a place in your day.", modifier = Modifier.padding(0.dp), actionLabel = "Add a task", onAction = onCreateTask, symbol = "✓")
+                                Row(
+                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("✓", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                        Text("Your day is clear", style = MaterialTheme.typography.titleSmall)
+                                        Text("Nothing due today.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    androidx.compose.material3.TextButton(onClick = onCreateTask) { Text("Add task") }
+                                }
                             }
                         } else {
                             val visible = (todayOpen + completedToday.filter { done -> todayOpen.none { it.id == done.id } })
@@ -539,8 +550,10 @@ private fun TodayProgressCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                ProgressRing(progress, modifier = Modifier.padding(start = 12.dp), label = "${(progress * 100).toInt()}%")
+                // An empty "0%" ring reads as failure on a day with nothing planned.
+                if (total > 0) ProgressRing(progress, modifier = Modifier.padding(start = 12.dp), label = "${(progress * 100).toInt()}%")
             }
+            if (total == 0 && scheduledCount == 0 && overdueCount == 0) return@Column
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             Spacer(Modifier.height(12.dp))

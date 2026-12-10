@@ -88,9 +88,9 @@ Every AI front end uses **one shared tool registry** with 41 tools: overview and
 
 | Front end | How it connects | Turn on in |
 |---|---|---|
-| **Daymark Companion** (floating assistant) | Daymark's content provider `${applicationId}.aibridge` + bearer token | Daymark → Settings → *AI assistant & companion access* → **Companion app access** |
+| **Daymark Companion** (floating assistant) | Daymark's content provider `${applicationId}.aibridge` + bearer token | Daymark → Settings → *AI & connected apps* → **Companion app access** |
 | **In-app assistant** ("Ask AI") | OpenAI-compatible `/v1` endpoint (HTTPS, or HTTP on this phone only) | Same section → **In-app assistant** |
-| **MCP server** (Hermes, OpenClaw, other MCP clients) | MCP Streamable HTTP on `127.0.0.1:8765/mcp` + bearer token; LAN access is a separate opt-in | Settings → *Agent integrations* → **Local MCP bridge** |
+| **MCP server** (Hermes, OpenClaw, other MCP clients) | MCP Streamable HTTP on `127.0.0.1:8765/mcp` + bearer token; LAN access is a separate opt-in | Settings → *AI & connected apps* → **Local MCP server** |
 
 Nothing starts on boot. The MCP server resumes when you open Daymark if you left it enabled.
 
@@ -121,16 +121,18 @@ Always on, regardless of the switches:
 A separate app that runs a movable assistant over any app.
 
 * **Chat, bubble or edge strip.** *Minimize* collapses the chat to a draggable orb bubble or a thin edge strip (left or right). Tapping outside the chat also collapses it. Drag the bubble to the bottom to close it. An unread dot shows replies that arrived while it was minimized.
-* **Two model modes:**
-  * **API key:** any HTTPS OpenAI-compatible API (for example Gemini's OpenAI endpoint or OpenAI). Prompts, and the Daymark data the AI looks up, are sent to that provider.
-  * **Local model:** a model server on the phone (for example llama.cpp in Termux on `127.0.0.1:8080`). Nothing leaves the device. "Compact tools" sends only the core 16 tools, which suits small models.
+* **Three model choices:**
+  * **Gemini:** paste a Gemini API key; the endpoint is filled in for you.
+  * **Other API:** any HTTPS OpenAI-compatible API (for example OpenAI or OpenRouter).
+  * With either hosted choice, prompts and the Daymark data the AI looks up are sent to that provider.
+  * **On this phone:** a model server on the phone (for example llama.cpp in Termux on `127.0.0.1:8080`). Nothing leaves the device. "Compact tools" sends only the core 16 tools, which suits small models.
 * **Match Daymark** (default style) mirrors Daymark's theme mode, accent, design style, font and corner radius.
 * Confirm/Cancel cards for deletes, with Undo.
 * Starter prompt chips, cancel, clear, and a collapsible tool log.
 
 **Setup**
-1. In Daymark: Settings → *AI assistant & companion access* → turn on **Companion app access** → **Copy token for companion app**.
-2. In the companion: choose a model mode, fill in the endpoint, model ID and (API mode) API key, paste the Daymark token, then **Test Daymark connection**.
+1. In Daymark: Settings → *AI & connected apps* → turn on **Companion app access** → **Copy token for companion app**.
+2. In the companion, step 1 *Connect Daymark*: paste the token and tap **Test**. Step 2 *AI model*: pick **Gemini** (just paste a key from aistudio.google.com/apikey), **Other API** (endpoint, model ID, key) or **On this phone**, and tap **Test**. Each result appears right under its button. Settings save automatically.
 3. **Start floating assistant** and grant *Display over other apps*. You can also long-press the companion's launcher icon → *Assistant*.
 
 If Daymark is reinstalled or its data is cleared, its token changes. Copy it into the companion again.
@@ -229,7 +231,7 @@ keytool -genkeypair -v -storetype JKS -keystore daymark-release.jks -alias dayma
 |---|---|
 | `SYSTEM_ALERT_WINDOW` | Draw the assistant over other apps |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | Keep the user-started overlay running |
-| `POST_NOTIFICATIONS` | The overlay's ongoing notification (Open chat / Settings / Stop) |
+| `POST_NOTIFICATIONS` | Optional, never requested on Start: the *Notification controls* row adds Open chat / Settings / Stop to the notification shade. The bubble works without it. |
 | `INTERNET` | Reach the configured model (hosted HTTPS or on-phone) |
 
 ---

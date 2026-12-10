@@ -33,7 +33,7 @@ Offline-first Android personal organizer with an opt-in AI tool surface (in-app 
 
 ### Entry & Dependency Injection
 - `DaymarkApplication.kt`: manual container lazily owning `database`, `repository` and the single shared `toolRegistry`. Seeds defaults and calls `ReminderScheduler.rescheduleAll()` on startup.
-- `MainActivity.kt`: single `ComponentActivity` with splash screen (`Theme.Daymark.Splash`), edge-to-edge UI, notification deep links, and `onStart` resume of `McpBridgeService` when MCP is enabled.
+- `MainActivity.kt`: single `ComponentActivity` with splash screen (`Theme.Daymark.Splash`), edge-to-edge UI, notification deep links, and `onStart` resume of `McpBridgeService` when MCP is enabled. `ui/DisplayRefresh` asks for the display's highest refresh rate, since some phones run unrecognised apps at 60 Hz.
 
 ### Data Layer (`data/`)
 - `Entities.kt` & `DaymarkDatabase.kt`: Room database `version = 3`, migrations `MIGRATION_1_2`, `MIGRATION_2_3`. Tables:
@@ -99,9 +99,9 @@ Offline-first Android personal organizer with an opt-in AI tool surface (in-app 
   - Notes and Focus (Pomodoro, 15 to 90 min, ambient audio).
   - `MoreScreens.kt`: Goals, Projects, Courses, Deadlines, Insights.
   - `SettingsScreen.kt`:
-    - Appearance: mode, 10 accents + Dynamic, design style, font.
-    - Notifications and sounds, dashboard order, backup.
-    - **Agent integrations** (MCP), **AI assistant & companion access**, **Security**.
+    - Settings is a menu of six pages (`SettingsPage`: General, Appearance, Notifications & sounds, AI & connected apps, Security, Backup & data); Back inside a page returns to the menu. The AI page orders its cards Companion app → In-app assistant → Access token → MCP agents (advanced), and each card shows its fields only while its switch is on.
+    - Appearance: mode, 10 accents + Dynamic, design style, font. General: greeting name, 24-hour clock, home dashboard order.
+    - Copy buttons use `copySensitive`, which only toasts below Android 13 (newer versions confirm copies themselves).
 - `sheets/`: `CreationSheets.kt` (editors, quick capture), `SearchSheet.kt`, `AiCommandSheet.kt`.
 - `components/`, `theme/` (`DaymarkTheme.kt`, `Motion.kt`, `AppearanceSnapshot.kt`).
 - Fonts: Figtree, Plus Jakarta Sans, Newsreader, Inter (`res/font/`).
@@ -116,19 +116,20 @@ Offline-first Android personal organizer with an opt-in AI tool surface (in-app 
 ## 3. Floating AI Companion (`floating-ai-companion/src/main/java/com/daymark/companion`)
 
 Standalone APK (`com.daymark.companion`), no Room/Compose:
-- **`MainActivity.kt`**: the settings screen. Cards, top to bottom:
+- **`MainActivity.kt`**: the settings screen, ordered by the setup flow:
+  - 1 · Connect Daymark: bearer token + **Test**.
+  - 2 · AI model: provider tabs **Gemini** / **Other API** / **On this phone** (a UI layer over `ModelMode`; Gemini pins `CompanionConfig.GEMINI_API_URL` and hides the endpoint field), model ID, encrypted API key, compact local tools + **Test**. A fresh install (`CompanionPreferences.hasSaved` false) starts on Gemini with `DEFAULT_GEMINI_MODEL`.
+  - When the saved setup is complete, steps 1 and 2 are hidden behind a *Ready to go* card that quietly re-checks the Daymark link (`listTools`, no model call) and offers *Edit setup*.
+  - Floating bubble: bubble/edge strip, side, start minimized, optional *Notification controls*.
   - Appearance: style picker, **Match Daymark** default.
-  - When minimized: bubble/edge strip, side, start minimized.
-  - Model: Local vs API key, endpoint, model ID, encrypted API key, compact local tools.
-  - Connect Daymark: bearer token.
-  - **Security**: Strict security switch and custom provider authority.
+  - **Advanced** (collapsed unless opened or Strict security is off): Strict security switch and custom provider authority.
 
-  Then Start/Save/Stop buttons, plus *Test model* / *Test Daymark* diagnostics. Launcher shortcut in `res/xml/shortcuts.xml`.
+  Each Test shows its result inline under the button (testing / ✓ / ! / ✕) and disables the button while running. A bottom bar pinned outside the scroll holds Start (Open when the service is running, plus Stop) and shows errors not tied to a card. There is no Save button: settings save exactly as shown on Test, Start and `onPause`; everything is validated again before use. `POST_NOTIFICATIONS` is never requested on Start; the Notification controls row asks once, then opens system notification settings. Launcher shortcut in `res/xml/shortcuts.xml`.
 - **`FloatingAssistantService.kt`**: `specialUse` foreground service that owns the overlay windows.
-  - Modes: CHAT (`ChatPanel`), draggable BUBBLE, thin EDGE strip (`OverlayViews.kt`).
+  - Modes: CHAT (`ChatPanel`, header icons New chat / Minimize / Close), draggable BUBBLE, thin EDGE strip (`OverlayViews.kt`).
   - Collapsing: outside-tap collapse (`FLAG_WATCH_OUTSIDE_TOUCH`); drag to the bottom to dismiss.
   - Status: unread dot and busy ring.
-  - Notification actions: Open chat / Settings / Stop.
+  - Notification actions: Open chat / Settings / Stop (visible only if the user allowed notifications). `FloatingAssistantService.running` tells the settings screen whether it is alive.
   - Window math lives in the pure `OverlayGeometry`; idle style and position persist in `OverlayPreferences`.
 - **`CompanionLlmClient.kt`**: OpenAI-compatible tool loop.
   - Limits: `MAX_TOOL_ROUNDS = 6`, history capped at 8 turns, 2 MB response cap.

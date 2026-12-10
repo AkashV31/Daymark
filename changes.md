@@ -4,6 +4,31 @@ Newest first.
 
 ---
 
+## Easier Settings, clearer companion setup and smoother scrolling (December 2026)
+
+### Daymark
+- **Settings is now a short menu.** Six pages replace one long scroll: General, Appearance, Notifications & sounds, AI & connected apps, Security, and Backup & data. Each menu row shows a live summary, such as "Strict security on" or a red "Reminders are off". Back returns to the menu.
+- **AI & connected apps** puts the companion first, with a single **Copy token for companion app** button, then the in-app assistant, the access token and, last, MCP agents (advanced). Fields only appear once their switch is on, and test results show as a green or red line.
+- **Fewer pop-ups.** Copy confirmations only appear on Android 12 and older; newer Android already shows its own.
+
+### Companion
+- **Set-up order.** 1 · Connect Daymark, 2 · AI model, then Floating bubble, Appearance and Security (advanced).
+- **Test buttons answer where you tapped them.** Results appear right under each button: testing, ✓ connected, or ✕ with the reason. The button shows "Testing…" while it works. Before, the result went to a banner at the top of the screen, out of view.
+- **Simpler model step.** Choose **Gemini**, **Other API** or **On this phone**. Gemini fills in the endpoint for you, so you only paste an API key (with a link to get a free one).
+- **Ready summary.** Once set up, the two steps fold into a "Ready to go" card. It re-checks the Daymark link when you open the app and has an *Edit setup* link. Security sits under a collapsible **Advanced** section.
+- **Cleaner chat header.** New chat, Minimize and Close are now round icon buttons with tooltips and TalkBack labels, replacing three crowded text buttons.
+- **Start is always visible.** A bottom bar holds Start, which becomes "Open floating assistant" with a Stop link while it's running.
+- **No Save button.** Settings save on Test, on Start and when you leave the screen.
+- **Notification access is optional.** Start no longer asks for it. A *Notification controls* row turns it on if you want Open chat / Stop in the notification shade. This avoids the notification-plus-overlay request that triggers Play Protect scam warnings for sideloaded apps, and a line under Start explains what "Display over other apps" is used for.
+
+### Daymark Home
+- **Lighter empty day.** With nothing planned, the "0%" ring and the "0 scheduled / On track" pills are hidden, and *Your day is clear* is a single row with an Add task button instead of a large card.
+
+### Both apps
+- **Full refresh rate.** Both apps ask for the display's fastest mode, because some phones run apps they don't recognise at 60 Hz.
+
+---
+
 ## Shared AI tools, Floating Companion, Security & New Brand (December 2026)
 
 ### AI tool surface

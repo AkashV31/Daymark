@@ -5,9 +5,9 @@ courses, plus confirm/undo) through three doors. All are off until you turn them
 
 | Door | Who uses it | Where to enable |
 |---|---|---|
-| MCP server (`http://127.0.0.1:8765/mcp`) | Hermes Agent, OpenClaw, any MCP client | Daymark → Settings → Agent integrations → Local MCP bridge |
-| Companion bridge (content provider) | The Floating AI Companion app | Settings → AI assistant & companion access → Companion app access (also see Settings → Security) |
-| In-app assistant | Daymark's own AI sheet | Settings → AI assistant & companion access → In-app assistant |
+| MCP server (`http://127.0.0.1:8765/mcp`) | Hermes Agent, OpenClaw, any MCP client | Daymark → Settings → AI & connected apps → Local MCP server |
+| Companion bridge (content provider) | The Floating AI Companion app | Settings → AI & connected apps → Companion app access (also see Settings → Security) |
+| In-app assistant | Daymark's own AI sheet | Settings → AI & connected apps → In-app assistant |
 
 All three use the same bearer token (Settings → "Copy token for companion app", or
 "Copy agent connection config" for MCP). Deletes and bulk edits never run straight away:
@@ -86,7 +86,7 @@ needs its own reload/restart to pick up the change. `toolFilter.include` limits 
 
 ## 4. Local model on the phone for the Floating Companion
 
-The companion's "Local model" mode talks to any OpenAI-compatible server on
+The companion's "On this phone" model choice talks to any OpenAI-compatible server on
 `127.0.0.1`. With [Termux](https://github.com/termux/termux-app/releases):
 
 ```sh
@@ -98,7 +98,7 @@ termux-wake-lock
 llama-server -m ~/model.gguf --host 127.0.0.1 --port 8080 --jinja -c 8192 --reasoning-budget 0
 ```
 
-In the companion: Local model, endpoint `http://127.0.0.1:8080/v1`, model ID = any name
+In the companion: AI model → On this phone, endpoint `http://127.0.0.1:8080/v1`, model ID = any name
 (llama-server serves one model), then Test model. Keep "Compact tools for small models" on:
 it sends the 16 everyday tools instead of the full set, roughly halving the prompt.
 
@@ -142,6 +142,6 @@ With Strict security off, the token goes to whichever app owns that authority, s
 Daymark has its own **Strict security** switch (Daymark Settings → Security), also on by default. While
 it's on, Daymark's bridge provider (`com.daymark.app.aibridge`) only answers the official Daymark
 Companion signed with Daymark's key. To let another app call it, turn that switch off and give the app
-your bridge token (Settings → AI assistant & companion access → Copy token). The app calls the provider
+your bridge token (Settings → AI & connected apps → Copy token for companion app). The app calls the provider
 with the same `call()` protocol as above. MCP clients such as Hermes and OpenClaw aren't affected by
 this switch: they connect through the MCP server.

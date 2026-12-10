@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.daymark.app.ui.DisplayRefresh.preferHighestRate(window)
         applyNotificationTarget(intent)
         val app = application as DaymarkApplication
         val viewModel = ViewModelProvider(this, DaymarkViewModel.Factory(app, app.repository))[DaymarkViewModel::class.java]

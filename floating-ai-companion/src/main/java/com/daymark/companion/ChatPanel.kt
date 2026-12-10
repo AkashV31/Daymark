@@ -140,9 +140,9 @@ internal class ChatPanel(
             layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
             setOnTouchListener(listener::onHeaderTouch)
         })
-        header.addView(headerButton(R.string.clear, palette.surface, palette.mutedInk) { listener.onClear() })
-        header.addView(headerButton(R.string.stop, palette.surface, palette.mutedInk) { listener.onStop() })
-        header.addView(headerButton(R.string.minimize, palette.surfaceVariant, palette.ink, last = true) { listener.onMinimize() })
+        header.addView(headerIcon(R.drawable.ic_chat_new, R.string.new_chat) { listener.onClear() })
+        header.addView(headerIcon(R.drawable.ic_chat_minimize, R.string.minimize) { listener.onMinimize() })
+        header.addView(headerIcon(R.drawable.ic_chat_close, R.string.close_assistant, last = true) { listener.onStop() })
         root.addView(header)
 
         statusLabel = TextView(context).apply {
@@ -448,23 +448,19 @@ internal class ChatPanel(
         group.headerView.text = ToolDebugSummary.formatHeader(group.executions, group.expanded, actionLabel)
     }
 
-    private fun headerButton(labelRes: Int, fill: Int, ink: Int, last: Boolean = false, onClick: () -> Unit) =
-        Button(context).apply {
-            text = context.getString(labelRes)
-            isAllCaps = false
-            textSize = 12f
-            typeface = fonts.medium
-            setTextColor(ink)
-            background = palette.roundedBox(fill, palette.outline, dp(palette.radius(10)).toFloat(), dp(1))
-            stateListAnimator = null
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = dp(32)
-            minimumHeight = dp(32)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+    /** A 40dp round icon button; the label is read by TalkBack and shown on long-press. */
+    private fun headerIcon(iconRes: Int, labelRes: Int, last: Boolean = false, onClick: () -> Unit) =
+        android.widget.ImageButton(context).apply {
+            setImageResource(iconRes)
+            imageTintList = android.content.res.ColorStateList.valueOf(palette.mutedInk)
+            background = palette.roundedBox(palette.surfaceVariant, null, dp(20).toFloat(), 0)
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            val label = context.getString(labelRes)
+            contentDescription = label
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) tooltipText = label
             setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32))
-                .apply { if (!last) marginEnd = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { if (!last) marginEnd = dp(6) }
         }
 
     private fun smallButton(label: String, primary: Boolean, onClick: () -> Unit) = Button(context).apply {

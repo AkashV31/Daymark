@@ -225,6 +225,7 @@ class FloatingAssistantService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         worker = Executors.newSingleThreadExecutor()
         actionWorker = Executors.newSingleThreadExecutor()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -269,6 +270,7 @@ class FloatingAssistantService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         isServiceDestroyed = true
         inFlightRequestId = null
         snapAnimator?.cancel()
@@ -991,6 +993,11 @@ class FloatingAssistantService : Service() {
     private data class DragOrigin(val touchX: Int, val touchY: Int, val windowX: Int, val windowY: Int)
 
     companion object {
+        /** True while the overlay service is alive; read by the settings screen. */
+        @Volatile
+        var running: Boolean = false
+            private set
+
         const val ACTION_SHOW = "com.daymark.companion.action.SHOW"
         const val ACTION_COLLAPSE = "com.daymark.companion.action.COLLAPSE"
         const val ACTION_STOP = "com.daymark.companion.action.STOP"
