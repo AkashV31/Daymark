@@ -18,6 +18,7 @@ import com.daymark.app.ui.DaymarkViewModel
 
 class MainActivity : ComponentActivity() {
     private val notificationTarget = MutableStateFlow<Pair<String, String>?>(null)
+    private val launchAction = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -25,6 +26,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         com.daymark.app.ui.DisplayRefresh.preferHighestRate(window)
         applyNotificationTarget(intent)
+        launchAction.value = LaunchActions.consume(intent)
         val app = application as DaymarkApplication
         val viewModel = ViewModelProvider(this, DaymarkViewModel.Factory(app, app.repository))[DaymarkViewModel::class.java]
         // Hold the splash until saved preferences (theme, accent) are loaded so the first frame
@@ -34,7 +36,7 @@ class MainActivity : ComponentActivity() {
             !viewModel.preferencesLoaded.value && SystemClock.uptimeMillis() < splashDeadline
         }
         setContent {
-            DaymarkApp(viewModel = viewModel, notificationTarget = notificationTarget)
+            DaymarkApp(viewModel = viewModel, notificationTarget = notificationTarget, launchAction = launchAction)
         }
     }
 
@@ -54,6 +56,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         applyNotificationTarget(intent)
+        LaunchActions.consume(intent)?.let { launchAction.value = it }
     }
 
     private fun applyNotificationTarget(intent: Intent?) {

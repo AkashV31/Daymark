@@ -4,6 +4,18 @@ Newest first.
 
 ---
 
+## Home-screen widget, daily brief and small moments of delight (December 2026)
+
+### Daymark
+* **Today widget** (long-press the home screen → Widgets → Daymark): today's open tasks with a circle to complete each one, the next event, a + button for quick capture and a "Day complete" state. It follows the app's data live and refreshes whenever reminders are rescheduled.
+* **Daily brief** (Settings → Notifications & sounds, off by default): an optional morning summary of today's tasks, events and near deadlines, and an optional evening "Plan tomorrow" nudge. Both are silent, built on the phone, use exact timing when reminders already have exact-alarm access, and only ask for notification permission when switched on.
+* **Entry points:** a *Daymark capture* Quick Settings tile, and launcher shortcuts (long-press the icon) for Quick capture, New task and Focus.
+* **First-run welcome:** one skippable screen with an optional name and morning-brief switch. People updating from an earlier version don't see it.
+* **Delight, kept quiet:** ticking off a task gives a soft haptic, a springy check and a ring ripple; when everything due today is done, the Home card says "Day complete."
+* **Gentle progress:** a "N days in a row" pill on the Home card from two days up (a streak isn't broken until the day is over), and a dismissible "Last week" recap on Mondays and Tuesdays that only appears when there's something to celebrate. A one-time Home card offers the morning brief once you have a few tasks.
+
+---
+
 ## Easier Settings, clearer companion setup and smoother scrolling (December 2026)
 
 ### Daymark

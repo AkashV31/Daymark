@@ -120,7 +120,11 @@ private sealed class DeleteConfirmation {
 }
 
 @Composable
-fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow<Pair<String, String>?>) {
+fun DaymarkApp(
+    viewModel: DaymarkViewModel,
+    notificationTarget: MutableStateFlow<Pair<String, String>?>,
+    launchAction: MutableStateFlow<String?> = MutableStateFlow(null)
+) {
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val events by viewModel.events.collectAsStateWithLifecycle()
     val deadlines by viewModel.deadlines.collectAsStateWithLifecycle()
@@ -289,9 +293,44 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
         }
     }
 
+    val engagement by com.daymark.app.data.EngagementPreferencesStore.observe(context).collectAsState()
+    val pendingLaunch by launchAction.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingLaunch) {
+        when (pendingLaunch) {
+            com.daymark.app.LaunchActions.QUICK_CAPTURE -> editorKind = CreateKind.QUICK_CAPTURE
+            com.daymark.app.LaunchActions.NEW_TASK -> {
+                editingTask = null
+                editorKind = CreateKind.TASK
+            }
+            com.daymark.app.LaunchActions.FOCUS -> {
+                selectedTabName = MainTab.MORE.name
+                moreBackStack = listOf(MoreDestination.HUB.name, MoreDestination.FOCUS.name)
+            }
+            com.daymark.app.LaunchActions.TODAY -> selectedTabName = MainTab.HOME.name
+            com.daymark.app.LaunchActions.TASKS -> selectedTabName = MainTab.TASKS.name
+            else -> return@LaunchedEffect
+        }
+        launchAction.value = null
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notificationEnabled = granted || NotificationManagerCompat.from(context).areNotificationsEnabled()
         viewModel.refreshReminders()
+    }
+    /** Turns a daily brief on; asks for notification permission only if it's actually missing. */
+    fun setBrief(morning: Boolean? = null, evening: Boolean? = null) {
+        com.daymark.app.data.EngagementPreferencesStore.update(context) {
+            it.copy(
+                morningBriefEnabled = morning ?: it.morningBriefEnabled,
+                eveningPlanEnabled = evening ?: it.eveningPlanEnabled,
+                briefOfferAnswered = true
+            )
+        }
+        com.daymark.app.notifications.DailyBriefScheduler.sync(context)
+        val turningOn = morning == true || evening == true
+        if (turningOn && !NotificationManagerCompat.from(context).areNotificationsEnabled() && Build.VERSION.SDK_INT >= 33) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) viewModel.exportBackup(uri)
@@ -425,7 +464,16 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
                         onOpenEvent = { editingEvent = it; editorKind = CreateKind.EVENT },
                         onOpenDeadline = { selectedTabName = MainTab.MORE.name; moreBackStack = listOf(MoreDestination.HUB.name, MoreDestination.DEADLINES.name); editingDeadline = it; editorKind = CreateKind.DEADLINE },
                         onCreateTask = { editorKind = CreateKind.TASK },
-                        onQuickCapture = { editorKind = CreateKind.QUICK_CAPTURE }
+                        onQuickCapture = { editorKind = CreateKind.QUICK_CAPTURE },
+                        completions = completions,
+                        engagement = engagement,
+                        onEnableMorningBrief = { setBrief(morning = true) },
+                        onDismissBriefOffer = {
+                            com.daymark.app.data.EngagementPreferencesStore.update(context) { it.copy(briefOfferAnswered = true) }
+                        },
+                        onDismissRecap = { weekStart ->
+                            com.daymark.app.data.EngagementPreferencesStore.update(context) { it.copy(recapDismissedWeek = weekStart) }
+                        }
                     )
                     MainTab.SCHEDULE -> ScheduleScreen(
                         tasks = tasks, events = events, deadlines = deadlines, preferences = preferences,
@@ -542,6 +590,19 @@ fun DaymarkApp(viewModel: DaymarkViewModel, notificationTarget: MutableStateFlow
               }
             }
         }
+
+    // First launch only; skippable. Drawn above the app until answered.
+    if (preferencesLoaded && !engagement.welcomeSeen) {
+        com.daymark.app.ui.screens.WelcomeScreen(initialName = preferences.displayName) { name, morningBrief ->
+            if (name.isNotBlank() && name != preferences.displayName) {
+                viewModel.savePreferences(preferences.copy(displayName = name))
+            }
+            com.daymark.app.data.EngagementPreferencesStore.update(context) {
+                it.copy(welcomeSeen = true, briefOfferAnswered = it.briefOfferAnswered || morningBrief)
+            }
+            if (morningBrief) setBrief(morning = true)
+        }
+    }
 
     if (addSheetOpen) {
         AddActionSheet(onDismiss = { addSheetOpen = false }) { kind ->

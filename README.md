@@ -63,7 +63,12 @@ Daymark works fully on its own. Every AI feature (the in-app assistant, the comp
 
 ### ⏱️ Focus & insights
 * Pomodoro focus timer (15 to 90 minutes) with task linking and ambient audio.
-* Weekly completion insights.
+* Weekly completion insights, a kind "days in a row" streak and a Monday recap of last week.
+
+### 🏠 Widget, shortcuts & daily brief
+* **Today widget:** today's tasks (tap the circle to complete), the next event and a + button for quick capture.
+* **Quick Settings tile** (*Daymark capture*) and launcher shortcuts for Quick capture, New task and Focus.
+* **Daily brief (optional, off by default):** a silent morning summary and an evening "Plan tomorrow" nudge, set in Settings → Notifications & sounds.
 
 ### 🎨 Appearance
 * Light, dark or system theme mode.
@@ -218,8 +223,8 @@ keytool -genkeypair -v -storetype JKS -keystore daymark-release.jks -alias dayma
 
 | Permission | Purpose |
 |---|---|
-| `POST_NOTIFICATIONS` | Reminder notifications (Android 13+) |
-| `SCHEDULE_EXACT_ALARM` | Reminders at the exact minute |
+| `POST_NOTIFICATIONS` | Reminder notifications and the optional daily brief (Android 13+) |
+| `SCHEDULE_EXACT_ALARM` | Reminders (and the daily brief) at the exact minute |
 | `RECEIVE_BOOT_COMPLETED` | Restore reminders after a restart |
 | `VIBRATE` | Vibration with reminders |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | Keep the user-enabled MCP server running |

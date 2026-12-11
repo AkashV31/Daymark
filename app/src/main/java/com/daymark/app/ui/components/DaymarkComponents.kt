@@ -41,6 +41,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -386,9 +391,25 @@ fun TaskRow(
     )
     val checkScale by animateFloatAsState(
         targetValue = if (completed) 1f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = if (completed) {
+            androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f)
+        } else {
+            tween(durationMillis = 140, easing = FastOutSlowInEasing)
+        },
         label = "TaskCheckScale"
     )
+    // A ring ripples out when a task is ticked off by the user (not when it's merely shown done).
+    val view = androidx.compose.ui.platform.LocalView.current
+    val ripple = remember { androidx.compose.animation.core.Animatable(1f) }
+    var tickedHere by remember(task.id) { mutableStateOf(false) }
+    LaunchedEffect(completed, tickedHere) {
+        if (completed && tickedHere) {
+            ripple.snapTo(0f)
+            ripple.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
+            tickedHere = false
+        }
+    }
+    val rippleColor = MaterialTheme.colorScheme.primary
 
     Row(
         modifier = modifier
@@ -402,9 +423,31 @@ fun TaskRow(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
+                .drawBehind {
+                    val p = ripple.value
+                    if (p < 1f) {
+                        drawCircle(
+                            color = rippleColor.copy(alpha = (1f - p) * 0.45f),
+                            radius = 11.dp.toPx() + 13.dp.toPx() * p,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx() * (1f - p) + 0.5f)
+                        )
+                    }
+                }
                 .clickable(
                     role = Role.Checkbox,
-                    onClick = onToggle
+                    onClick = {
+                        if (!completed) {
+                            tickedHere = true
+                            view.performHapticFeedback(
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                                    android.view.HapticFeedbackConstants.CONFIRM
+                                } else {
+                                    android.view.HapticFeedbackConstants.VIRTUAL_KEY
+                                }
+                            )
+                        }
+                        onToggle()
+                    }
                 )
                 .semantics {
                     contentDescription = if (completed) "Mark ${task.title} not complete" else "Complete ${task.title}"

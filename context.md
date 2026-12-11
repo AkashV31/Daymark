@@ -32,8 +32,8 @@ Offline-first Android personal organizer with an opt-in AI tool surface (in-app 
 ## 2. Main App Architecture (`app/src/main/java/com/daymark/app`)
 
 ### Entry & Dependency Injection
-- `DaymarkApplication.kt`: manual container lazily owning `database`, `repository` and the single shared `toolRegistry`. Seeds defaults and calls `ReminderScheduler.rescheduleAll()` on startup.
-- `MainActivity.kt`: single `ComponentActivity` with splash screen (`Theme.Daymark.Splash`), edge-to-edge UI, notification deep links, and `onStart` resume of `McpBridgeService` when MCP is enabled. `ui/DisplayRefresh` asks for the display's highest refresh rate, since some phones run unrecognised apps at 60 Hz.
+- `DaymarkApplication.kt`: manual container lazily owning `database`, `repository` and the single shared `toolRegistry`. Seeds defaults and calls `ReminderScheduler.rescheduleAll()` on startup; also creates the daily-brief channel and publishes dynamic launcher shortcuts (`LauncherShortcuts`; dynamic so they work for the `.debug` id too).
+- `MainActivity.kt`: single `ComponentActivity` with splash screen (`Theme.Daymark.Splash`), edge-to-edge UI, notification deep links, `LaunchActions` (QUICK_CAPTURE, NEW_TASK, FOCUS, TODAY, TASKS from shortcuts, the tile, the widget and the brief; consumed once and passed to `DaymarkApp` as a `StateFlow`), and `onStart` resume of `McpBridgeService` when MCP is enabled. `ui/DisplayRefresh` asks for the display's highest refresh rate, since some phones run unrecognised apps at 60 Hz.
 
 ### Data Layer (`data/`)
 - `Entities.kt` & `DaymarkDatabase.kt`: Room database `version = 3`, migrations `MIGRATION_1_2`, `MIGRATION_2_3`. Tables:
@@ -51,10 +51,14 @@ Offline-first Android personal organizer with an opt-in AI tool surface (in-app 
 ### Domain Layer (`domain/`) — pure, unit-tested
 - `RecurrenceEngine.kt`: virtual occurrence projection (daily, weekdays, weekly masks, monthly anchor-day clamping, custom) with end-date/count limits; completions keyed on `(seriesId, occurrenceDateEpochDay)`.
 - `ReminderPlanner.kt`, `QuickCaptureParser.kt`, `CompletionInsights.kt`, `focus/PomodoroRules.kt`, `assistant/` (planner context for assistants).
+- `TodaySnapshot.kt`: today's open/completed/overdue tasks, events and deadlines within 3 days (shared by the widget and the daily brief), plus `ProgressInsights` (streak counted back from today or yesterday, last full week's recap). `DailyBriefComposer.kt` writes the brief texts.
 
 ### Notifications & Alarms (`notifications/`)
 - `ReminderScheduler.kt`: process-wide `Mutex`-guarded `rescheduleAll()` using exact alarms.
 - `ReminderReceiver.kt`, `NotificationActionReceiver.kt`, `NotificationChannels.kt`, `NotificationSoundImporter.kt` (9 bundled `.wav` tones).
+- `rescheduleAll()` also calls `DailyBriefScheduler.sync` and `DaymarkWidget.requestUpdate`, so the brief alarms and the widget stay current after every data change, boot, date or time-zone change.
+- `DailyBrief.kt`: `DailyBriefScheduler` (one-shot alarms for the optional morning brief and evening plan, exact when `canScheduleExactAlarms()`, rescheduled after each post) and the non-exported `DailyBriefReceiver`; low-importance `daymark_daily_brief` channel; skipped if notifications are off. Choices live in `data/EngagementPreferences` (SharedPreferences `daymark_engagement`, which also stores `welcomeSeen`, the one-time brief offer and the dismissed recap week; not in Room, not in backups).
+- `QuickCaptureTileService.kt`: Quick Settings tile that opens quick capture (`startActivityAndCollapse(PendingIntent)` on API 34+).
 - `RescheduleReceiver.kt`: exported for `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, `TIMEZONE_CHANGED`, `DATE_CHANGED`, `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`; ignores any other action so other apps can't trigger rescheduling.
 
 ### Shared AI Tool Surface (`ai/tools/`)
@@ -93,7 +97,8 @@ Offline-first Android personal organizer with an opt-in AI tool surface (in-app 
 - `DaymarkViewModel.kt`: central `StateFlow` state holder; mutations go through a safe-launch helper with Undo snackbars.
 - `DaymarkApp.kt`: root `Scaffold`, bottom navigation (`Home`, `Schedule`, `Tasks`, `Notes`, `More`), FAB, `BackHandler` stack, sheet orchestration.
 - `screens/`:
-  - Home: customizable dashboard.
+  - Home: customizable dashboard with squircle shortcut tiles (Quick capture, Schedule, Focus) and a "Today, in view" card (progress ring, pills, "Day complete." when everything due today is done, and a "N days in a row" pill from 2 days). A dismissible "Last week" recap (Mon/Tue) and a one-time morning-brief offer appear above the widgets.
+  - `WelcomeScreen.kt`: first-run only (skipped for update installs), skippable, optional name and morning brief.
   - Schedule: `Day`, `3 days`, `Week`, `Month`, `Agenda`.
   - Tasks: Focus, Today, Upcoming, Overdue, Anytime, Completed, All.
   - Notes and Focus (Pomodoro, 15 to 90 min, ambient audio).
@@ -103,7 +108,9 @@ Offline-first Android personal organizer with an opt-in AI tool surface (in-app 
     - Appearance: mode, 10 accents + Dynamic, design style, font. General: greeting name, 24-hour clock, home dashboard order.
     - Copy buttons use `copySensitive`, which only toasts below Android 13 (newer versions confirm copies themselves).
 - `sheets/`: `CreationSheets.kt` (editors, quick capture), `SearchSheet.kt`, `AiCommandSheet.kt`.
-- `components/`, `theme/` (`DaymarkTheme.kt`, `Motion.kt`, `AppearanceSnapshot.kt`).
+- `components/`: `TaskRow`'s check gives a CONFIRM haptic (API 30+), a spring bounce and a ring ripple when the user ticks a task.
+- `widget/DaymarkWidget.kt` (Glance): reads Room flows inside the composition so it redraws live; `CompleteTaskAction` completes a task, cancels its posted reminder and reschedules. Colours follow system day/night.
+- `theme/` (`DaymarkTheme.kt`, `Motion.kt`, `AppearanceSnapshot.kt`).
 - Fonts: Figtree, Plus Jakarta Sans, Newsreader, Inter (`res/font/`).
 
 ### Brand assets (`res/`)
@@ -161,10 +168,10 @@ Standalone APK (`com.daymark.companion`), no Room/Compose:
 
 ## 5. Automated Test Suites
 
-### `:app` JVM unit tests (`app/src/test/java/com/daymark/app`) — 46 tests
+### `:app` JVM unit tests (`app/src/test/java/com/daymark/app`) — 54 tests
 - `ai/tools/PendingActionStoreTest.kt` (4), `ai/tools/ResolveByIdOrTitleTest.kt` (6), `ai/tools/ToolArgsTest.kt` (6)
 - `data/AiIntegrationConfigTest.kt` (2)
-- `domain/assistant/AssistantContextBuilderTest.kt` (2), `domain/CompletionInsightsTest.kt` (1), `domain/QuickCaptureParserTest.kt` (6), `domain/RecurrenceEngineTest.kt` (10), `domain/ReminderPlannerTest.kt` (4)
+- `domain/assistant/AssistantContextBuilderTest.kt` (2), `domain/CompletionInsightsTest.kt` (1), `domain/EngagementLogicTest.kt` (8: snapshot, streak, recap, brief texts, brief trigger time), `domain/QuickCaptureParserTest.kt` (6), `domain/RecurrenceEngineTest.kt` (10), `domain/ReminderPlannerTest.kt` (4)
 - `notifications/McpRequestHandlerTest.kt` (5)
 
 ### `:app` instrumented tests (`app/src/androidTest/java/com/daymark/app`) — 23 tests

@@ -265,6 +265,7 @@ private fun SettingsMenu(
 ) {
     val context = LocalContext.current
     val aiConfig by AiIntegrationConfigStore.observe(context).collectAsState()
+    val engagement by com.daymark.app.data.EngagementPreferencesStore.observe(context).collectAsState()
     val mode = modeOptions.firstOrNull { it.id == preferences.themeKey }?.title ?: "System"
     fun summary(page: SettingsPage): String = when (page) {
         SettingsPage.GENERAL -> listOfNotNull(
@@ -272,7 +273,11 @@ private fun SettingsMenu(
             if (preferences.use24HourClock) "24-hour clock" else "12-hour clock"
         ).joinToString(" · ")
         SettingsPage.APPEARANCE -> "${appearance.designStyle.title} · $mode"
-        SettingsPage.NOTIFICATIONS -> if (notificationsEnabled) "Reminders on" else "Reminders are off"
+        SettingsPage.NOTIFICATIONS -> if (!notificationsEnabled) "Reminders are off" else listOfNotNull(
+            "Reminders on",
+            "morning brief".takeIf { engagement.morningBriefEnabled },
+            "evening plan".takeIf { engagement.eveningPlanEnabled }
+        ).joinToString(" · ")
         SettingsPage.AI -> listOfNotNull(
             "Companion on".takeIf { aiConfig.companionAccessEnabled },
             "MCP on".takeIf { aiConfig.mcpEnabled }
@@ -619,6 +624,8 @@ private fun SettingsContent(
             }
         }
 
+        DailyBriefSettings(use24Hour = preferences.use24HourClock, notificationsEnabled = notificationsEnabled, onRequestPermission = onRequestPermission)
+
         SectionHeading("Reminder sounds")
         SoftCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
@@ -729,6 +736,76 @@ private fun SettingsContent(
         }
         }
         }
+    }
+}
+
+@Composable
+private fun DailyBriefSettings(use24Hour: Boolean, notificationsEnabled: Boolean, onRequestPermission: () -> Unit) {
+    val context = LocalContext.current
+    val engagement by com.daymark.app.data.EngagementPreferencesStore.observe(context).collectAsState()
+    fun save(transform: (com.daymark.app.data.EngagementPreferences) -> com.daymark.app.data.EngagementPreferences) {
+        com.daymark.app.data.EngagementPreferencesStore.update(context) { transform(it).copy(briefOfferAnswered = true) }
+        com.daymark.app.notifications.DailyBriefScheduler.sync(context)
+    }
+    fun pickTime(current: Int, onPicked: (Int) -> Unit) {
+        android.app.TimePickerDialog(context, { _, h, m -> onPicked(h * 60 + m) }, current / 60, current % 60, use24Hour).show()
+    }
+    SectionHeading("Daily brief")
+    SoftCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "Optional, silent notifications. Nothing is sent anywhere; they're built on this phone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            BriefRow(
+                title = "Morning brief",
+                description = "Today's tasks, events and deadlines at a glance.",
+                enabled = engagement.morningBriefEnabled,
+                timeLabel = com.daymark.app.ui.formatTime(engagement.morningBriefMinute, use24Hour),
+                onToggle = { on ->
+                    save { it.copy(morningBriefEnabled = on) }
+                    if (on && !notificationsEnabled) onRequestPermission()
+                },
+                onPickTime = { pickTime(engagement.morningBriefMinute) { m -> save { it.copy(morningBriefMinute = m) } } }
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            BriefRow(
+                title = "Plan tomorrow",
+                description = "An evening nudge with what's already on tomorrow.",
+                enabled = engagement.eveningPlanEnabled,
+                timeLabel = com.daymark.app.ui.formatTime(engagement.eveningPlanMinute, use24Hour),
+                onToggle = { on ->
+                    save { it.copy(eveningPlanEnabled = on) }
+                    if (on && !notificationsEnabled) onRequestPermission()
+                },
+                onPickTime = { pickTime(engagement.eveningPlanMinute) { m -> save { it.copy(eveningPlanMinute = m) } } }
+            )
+        }
+    }
+}
+
+@Composable
+private fun BriefRow(
+    title: String,
+    description: String,
+    enabled: Boolean,
+    timeLabel: String,
+    onToggle: (Boolean) -> Unit,
+    onPickTime: () -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (enabled) {
+                TextButton(onClick = onPickTime, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
+                    Text("At $timeLabel · change")
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = enabled, onCheckedChange = onToggle)
     }
 }
 

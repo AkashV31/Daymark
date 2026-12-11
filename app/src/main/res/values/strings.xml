@@ -4,4 +4,14 @@
     <string name="notification_channel_description">Scheduled reminders from Daymark.</string>
     <string name="test_notification_title">Sound check</string>
     <string name="test_notification_body">Your Daymark reminder sound is ready.</string>
+    <string name="daily_brief_channel">Daily brief</string>
+    <string name="daily_brief_channel_description">Your optional morning summary and evening planning nudge. Silent.</string>
+    <string name="widget_title">Today</string>
+    <string name="widget_description">Today\'s tasks and your next event, with a quick add button.</string>
+    <string name="widget_add">Quick capture</string>
+    <string name="widget_complete">Complete %1$s</string>
+    <string name="shortcut_quick_capture">Quick capture</string>
+    <string name="shortcut_new_task">New task</string>
+    <string name="shortcut_focus">Focus</string>
+    <string name="tile_quick_capture">Daymark capture</string>
 </resources>

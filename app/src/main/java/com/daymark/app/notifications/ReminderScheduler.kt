@@ -116,6 +116,10 @@ class ReminderScheduler(context: Context) {
                 }
             }
             prefs.edit().putStringSet(KEY_SCHEDULED_ALARMS, currentKeys).apply()
+            // Everything that changes planner data ends up here, so it is also the one place
+            // that keeps the home-screen widget and the daily brief alarms current.
+            runCatching { DailyBriefScheduler.sync(appContext) }
+            com.daymark.app.widget.DaymarkWidget.requestUpdate(appContext)
             ScheduleSummary(planned.size, exactCount, inexactCount, skippedPast)
         }
     }

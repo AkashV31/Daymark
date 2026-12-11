@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.rounded.Close
 import com.daymark.app.data.CourseEntity
 import com.daymark.app.data.DashboardConfigurationEntity
 import com.daymark.app.data.DashboardWidgets
@@ -109,7 +111,12 @@ fun HomeScreen(
     onOpenEvent: (EventEntity) -> Unit,
     onOpenDeadline: (DeadlineEntity) -> Unit,
     onCreateTask: () -> Unit,
-    onQuickCapture: () -> Unit
+    onQuickCapture: () -> Unit,
+    completions: List<com.daymark.app.data.TaskCompletionEntity> = emptyList(),
+    engagement: com.daymark.app.data.EngagementPreferences = com.daymark.app.data.EngagementPreferences(),
+    onEnableMorningBrief: () -> Unit = {},
+    onDismissBriefOffer: () -> Unit = {},
+    onDismissRecap: (Long) -> Unit = {}
 ) {
     val currentDateTime = rememberDaymarkNow()
     val today = currentDateTime.toLocalDate()
@@ -128,6 +135,14 @@ fun HomeScreen(
         TaskMetrics(open, tOpen, comp, tot, prog, overdue)
     }
     val openTasks = metrics.openTasks
+    val zone = remember { ZoneId.systemDefault() }
+    val streak = remember(completions, today) { com.daymark.app.domain.ProgressInsights.streak(completions, today, zone) }
+    val recap = remember(completions, today) { com.daymark.app.domain.ProgressInsights.lastWeek(completions, today, zone) }
+    // Monday and Tuesday only, once per week, and only when there's something to celebrate.
+    val showRecap = today.dayOfWeek.value <= 2 && recap.completed > 0 &&
+        engagement.recapDismissedWeek != recap.weekStart.toEpochDay()
+    val showBriefOffer = engagement.welcomeSeen && !engagement.briefOfferAnswered &&
+        !engagement.morningBriefEnabled && tasks.size >= 3
     val todayOpen = metrics.todayOpen
     val completedToday = metrics.completedToday
     val totalToday = metrics.totalToday
@@ -304,6 +319,13 @@ fun HomeScreen(
             }
         }
 
+        if (showRecap) item("home-weekly-recap") {
+            WeeklyRecapCard(recap, onDismiss = { onDismissRecap(recap.weekStart.toEpochDay()) })
+        }
+        if (showBriefOffer) item("home-brief-offer") {
+            BriefOfferCard(onEnable = onEnableMorningBrief, onDismiss = onDismissBriefOffer)
+        }
+
         widgetList.forEach { widget ->
             when (widget.widgetKey) {
                 DashboardWidgets.TODAY_PROGRESS -> item(widget.widgetKey) {
@@ -313,6 +335,7 @@ fun HomeScreen(
                         total = totalToday,
                         scheduledCount = todaysEvents.size,
                         overdueCount = overdueTasks,
+                        streak = streak,
                         onClick = onOpenTasks
                     )
                 }
@@ -506,6 +529,7 @@ private fun TodayProgressCard(
     progress: Float,
     completed: Int,
     total: Int,
+    streak: Int = 0,
     scheduledCount: Int,
     overdueCount: Int,
     onClick: () -> Unit
@@ -537,15 +561,21 @@ private fun TodayProgressCard(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        if (total == 0) "A calm slate to begin."
-                        else "$completed of $total completed",
+                        when {
+                            total == 0 -> "A calm slate to begin."
+                            completed >= total -> "Day complete."
+                            else -> "$completed of $total completed"
+                        },
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(Modifier.height(5.dp))
                     Text(
-                        if (total == 0) "Capture one thing worth keeping in front of you."
-                        else "${(progress * 100).toInt()}% of today’s tasks checked off",
+                        when {
+                            total == 0 -> "Capture one thing worth keeping in front of you."
+                            completed >= total -> "Everything on today’s list is done. Enjoy the rest of your day."
+                            else -> "${(progress * 100).toInt()}% of today’s tasks checked off"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -553,7 +583,7 @@ private fun TodayProgressCard(
                 // An empty "0%" ring reads as failure on a day with nothing planned.
                 if (total > 0) ProgressRing(progress, modifier = Modifier.padding(start = 12.dp), label = "${(progress * 100).toInt()}%")
             }
-            if (total == 0 && scheduledCount == 0 && overdueCount == 0) return@Column
+            if (total == 0 && scheduledCount == 0 && overdueCount == 0 && streak < 2) return@Column
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             Spacer(Modifier.height(12.dp))
@@ -564,6 +594,7 @@ private fun TodayProgressCard(
                 TinyPill("$scheduledCount scheduled", tint = MaterialTheme.colorScheme.secondary)
                 if (overdueCount > 0) TinyPill("$overdueCount overdue", tint = MaterialTheme.colorScheme.error)
                 else TinyPill("On track", tint = MaterialTheme.colorScheme.tertiary)
+                if (streak >= 2) TinyPill("$streak days in a row", tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -658,4 +689,41 @@ private fun calculateStreak(goalId: String, activities: List<GoalActivityEntity>
         day--
     }
     return streak
+}
+
+@Composable
+private fun WeeklyRecapCard(recap: com.daymark.app.domain.ProgressInsights.WeeklyRecap, onDismiss: () -> Unit) {
+    SoftCard(modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 18.dp, end = 6.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text("Last week", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(2.dp))
+                Text(recap.headline, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(3.dp))
+                Text(recap.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.IconButton(onClick = onDismiss) {
+                Icon(androidx.compose.material.icons.Icons.Rounded.Close, contentDescription = "Dismiss recap", modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BriefOfferCard(onEnable: () -> Unit, onDismiss: () -> Unit) {
+    SoftCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 6.dp)) {
+            Text("Start each day with a brief?", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "One quiet notification at 8:00 with your day at a glance. No sound, and you can change the time in Settings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text("No thanks") }
+                androidx.compose.material3.TextButton(onClick = onEnable) { Text("Turn on") }
+            }
+        }
+    }
 }

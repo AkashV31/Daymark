@@ -23,6 +23,8 @@ class DaymarkApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         NotificationChannels.ensureBaseChannel(this)
+        com.daymark.app.notifications.DailyBriefScheduler.ensureChannel(this)
+        LauncherShortcuts.publish(this)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 repository.initializeDefaults()
